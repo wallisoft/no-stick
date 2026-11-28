@@ -17,7 +17,7 @@
 # content before showing it, so Height below is only a floor). The info bar and the Delete button are both docked to
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
-Title=No-Stick 0.8.1
+Title=No-Stick 0.8.2
 Width=860
 Height=560
 Resizable=false
@@ -291,6 +291,15 @@ Parent=libMenu
 Text=Delete...
 OnClick=DeleteItem
 
+@MenuItem miSep3
+Parent=libMenu
+IsSeparator=true
+
+@MenuItem miUnhook
+Parent=libMenu
+Text=Remove No-Stick from the main boot menu...
+OnClick=UnhookMenu
+
 @Script Load
 Interpreter=lua
 <<LUA
@@ -320,6 +329,37 @@ NS_TIMEOUT = tonumber(run("sed -n 's/^timeout=//p' '" .. NS_DIR .. "/menu.conf' 
 -- started No-Stick from the app menu) gets the desktop's own password dialog via pkexec.
 NS_ASROOT = 'as_root() { if sudo -n true 2>/dev/null; then sudo "$@"; ' ..
             'elif command -v pkexec >/dev/null 2>&1; then pkexec "$@"; else sudo "$@"; fi; }\n'
+
+-- Before asking apt for anything, make sure the package system is healthy. On a machine where it is
+-- already broken (a hand-added repository gone bad, an upgrade that was interrupted), an install can
+-- stall halfway and leave the kernel or boot packages half set up. So: look first, and if anything is
+-- wrong say so plainly and change nothing. Returns true when it is safe to go ahead.
+function ns_apt_ready(pkgs, title)
+    local why = run([[
+if ! command -v apt-get >/dev/null 2>&1; then echo noapt; exit 0; fi
+if [ -n "$(dpkg --audit 2>/dev/null)" ]; then echo audit; exit 0; fi
+if ! apt-get -o Debug::NoLocking=1 -qq check >/dev/null 2>&1; then echo check; exit 0; fi
+if ! apt-get -o Debug::NoLocking=1 -s install ]] .. pkgs .. [[ >/dev/null 2>&1; then echo sim; exit 0; fi
+echo ok]])
+    if why == "ok" then return true end
+    local msg
+    if why == "noapt" then
+        msg = "This needs " .. pkgs .. ", and No-Stick can only install that for you on systems that use apt.\n\n" ..
+              "Install it with your own package manager, then try again."
+    elseif why == "audit" then
+        msg = "Your system has packages that were left half installed, so No-Stick won't ask apt for anything yet.\n\n" ..
+              "To see them:  sudo dpkg --audit\nTo finish them:  sudo dpkg --configure -a\n\nThen try again."
+    elseif why == "check" then
+        msg = "apt reports broken packages on this system, so No-Stick won't ask it for anything yet.\n\n" ..
+              "To repair:  sudo apt --fix-broken install\n\nThen try again."
+    else
+        msg = "apt can't install " .. pkgs .. " on this system as it stands.\n\n" ..
+              "To see why, run this in a terminal:  sudo apt install " .. pkgs .. "\n" ..
+              "(A repository added by hand is the usual cause.)"
+    end
+    Vml("InfoDialog", msg .. "\n\nNothing has been changed.", title or "No-Stick")
+    return false
+end
 
 function ns_save_conf()
     Vml("Shell", "printf 'default=%s\\ntimeout=%s\\n' '" .. (NS_DEFAULT or "") .. "' '" ..
@@ -654,6 +694,7 @@ local iso = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not iso or iso.kind ~= "ISO" then return end
 
 if Vml("Shell", "command -v qemu-system-x86_64 >/dev/null 2>&1 && echo ok") ~= "ok" then
+    if not ns_apt_ready("qemu-system-x86 qemu-utils", "Install to a VHD") then return end
     if Vml("ConfirmDialog", "Guided install needs QEMU (a quick VM used only to run the installer).\n\n" ..
            "Install it now? (sudo apt install qemu-system-x86 qemu-utils)", "Install to a VHD") ~= "true" then return end
     Vml("SetProperty", "JobBar", "IsVisible", "true")
@@ -804,6 +845,7 @@ if not isIso and not item.prepared then
         "Click its marker to add it to the boot menu first, then try again.", "Boot now")
 end
 if Vml("Shell", "command -v kexec >/dev/null 2>&1 || [ -x /usr/sbin/kexec ] || [ -x /sbin/kexec ]; echo $?"):gsub("%s+", "") ~= "0" then
+    if not ns_apt_ready("kexec-tools", "Boot now") then return end
     if Vml("ConfirmDialog", "This needs a small system tool called kexec.\n\nInstall it now? (kexec-tools)", "Boot now") ~= "true" then return end
     Vml("SetProperty", "JobBar", "IsVisible", "true")
     Vml("SetProperty", "jobTitle", "Text", "Installing kexec-tools - try again when it finishes")
@@ -879,8 +921,10 @@ if mode == "prepare" then
     steps = steps .. "bash \"$T\" prepare '" .. file .. "' '" .. name .. "' \"$ME\"\n"
 elseif mode == "iso" then
     steps = steps .. "bash \"$T\" iso '" .. file .. "' '" .. id .. "' \"$ME\"\n"
+elseif mode == "unhook" then
+    steps = steps .. "bash \"$T\" unhook\n"
 end
-if mode ~= "skip" then
+if mode ~= "skip" and mode ~= "unhook" then
     steps = steps .. "bash \"$T\" menu '" .. NS_DIR .. "'\n"
 end
 if reboot then
@@ -946,6 +990,16 @@ else
     ns_job{title = "Adding " .. item.name .. " to the boot menu", name = item.name, file = item.file,
            id = item.id, mode = (item.kind == "VHD") and "prepare" or "iso"}
 end
+LUA
+
+@Script UnhookMenu
+Interpreter=lua
+<<LUA
+-- the undo: take the single No-Stick entry back out of the main boot menu. Nothing in ~/.no-stick is touched.
+if Vml("ConfirmDialog", "Remove the No-Stick entry from your main boot menu?\n\n" ..
+       "Your disks and ISOs stay exactly where they are. Adding any of them to the boot menu again " ..
+       "puts the entry back.", "Remove from the main boot menu") ~= "true" then return end
+ns_job{title = "Removing No-Stick from the main boot menu", mode = "unhook"}
 LUA
 
 @Script RepairBoot
@@ -1081,6 +1135,7 @@ Interpreter=lua
 --                                          sudo bash FILE menu NOSTICK_DIR
 --                                          sudo bash FILE bootnext [ENTRY_ID]
 --                                          sudo bash FILE bootnow IMG
+--                                          sudo bash FILE unhook
 -- prepare: finds the installed system in the image (ext4, or btrfs with a subvolume), picks the recipe for its boot
 --          system from the recipes/ folder (the distro-specific part lives there, one file per family),
 --          rebuilds the initramfs, and writes NAME.grub (the menu entry) beside the image.
@@ -1088,6 +1143,7 @@ Interpreter=lua
 -- menu:    rebuilds /boot/no-stick/grub.cfg from every .grub file (vhds and isos) plus menu.conf, and
 --          makes sure the main GRUB menu has the single "No-Stick" entry.
 -- bootnext: the next restart opens No-Stick and boots ENTRY_ID by itself, once.
+-- unhook:  takes the single "No-Stick" entry back out of the main GRUB menu (the undo).
 -- bootnow: loads a disk's or ISO's kernel with kexec, using the same boot line as its menu entry, and restarts into it.
 return [==[
 set -eu
@@ -1116,8 +1172,56 @@ find_recipe() {      # $1 = recipe_detect (an installed system is mounted at $M)
     return 1
 }
 
+# Rebuild the main GRUB menu without ever leaving a broken one behind. The new menu is written to a side
+# file and checked first; only a menu that passes is swapped in, and the one it replaces is kept.
+# $1 = want (the No-Stick entry must be in the new menu) or gone (it must not be).
+regen_main_menu() {
+    local want="$1" CFG=/boot/grub/grub.cfg NEW=/boot/grub/grub.cfg.no-stick-new MK OLDN NEWN HAS
+    MK=$(command -v grub-mkconfig || true)
+    if [ -z "$MK" ]; then echo "grub-mkconfig was not found."; return 1; fi
+    rm -f "$NEW"
+    if ! "$MK" -o "$NEW" 2>&1; then
+        rm -f "$NEW" "$NEW.new"; echo "The boot menu generator reported an error (above)."; return 1
+    fi
+    if [ ! -s "$NEW" ]; then rm -f "$NEW"; echo "The boot menu generator produced an empty menu."; return 1; fi
+    if command -v grub-script-check >/dev/null 2>&1 && ! grub-script-check "$NEW" 2>&1; then
+        rm -f "$NEW"; echo "The new boot menu failed GRUB's own syntax check."; return 1
+    fi
+    OLDN=$(grep -c -E '^[[:space:]]*(menuentry|submenu) ' "$CFG" 2>/dev/null || true)
+    NEWN=$(grep -c -E '^[[:space:]]*(menuentry|submenu) ' "$NEW" 2>/dev/null || true)
+    HAS=$(grep -c 'no-stick/grub.cfg' "$NEW" 2>/dev/null || true)
+    OLDN=${OLDN:-0}; NEWN=${NEWN:-0}; HAS=${HAS:-0}
+    if [ "$want" = want ]; then
+        if [ "$HAS" -lt 1 ] || [ "$NEWN" -lt "$OLDN" ]; then
+            rm -f "$NEW"; echo "The new boot menu was missing entries ($NEWN, was $OLDN), so it was not used."; return 1
+        fi
+    else
+        if [ "$HAS" -gt 0 ] || [ "$NEWN" -lt $((OLDN - 1)) ]; then
+            rm -f "$NEW"; echo "The new boot menu did not look right ($NEWN entries, was $OLDN), so it was not used."; return 1
+        fi
+    fi
+    mkdir -p /boot/no-stick
+    if [ -f "$CFG" ]; then
+        # the menu exactly as it was before No-Stick first touched it (kept once), and the one replaced just now
+        [ -e /boot/no-stick/grub.cfg.before-no-stick ] || cp -p "$CFG" /boot/no-stick/grub.cfg.before-no-stick
+        cp -p "$CFG" /boot/no-stick/grub.cfg.previous
+    fi
+    mv -f "$NEW" "$CFG"
+}
+
 ensure_main_entry() {
     if grep -qs 'no-stick/grub.cfg' /boot/grub/grub.cfg; then return 0; fi
+    # a kernel or boot package left half set up would end up in the new menu: stop before touching anything
+    if command -v dpkg >/dev/null 2>&1; then
+        BAD=$(dpkg --audit 2>/dev/null | grep -E -i 'linux-image|linux-modules|initramfs|grub|shim' || true)
+        if [ -n "$BAD" ]; then
+            echo "A kernel or boot package on this system is half installed:"
+            echo "$BAD"
+            echo "Finish it first with:  sudo dpkg --configure -a"
+            echo "Your main boot menu has not been changed."
+            exit 3
+        fi
+    fi
     echo "Adding the single No-Stick entry to your main boot menu..."
     BM=$(findmnt -no TARGET -T /boot/no-stick)
     BU=$(findmnt -no UUID -T /boot/no-stick)
@@ -1133,7 +1237,42 @@ menuentry "No-Stick" --class gnu-linux --id no-stick {
 }
 NSMAIN
     chmod 755 /etc/grub.d/40_nostick
-    update-grub 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1
+    if ! regen_main_menu want; then
+        rm -f /etc/grub.d/40_nostick
+        echo "Your main boot menu has not been changed."
+        exit 3
+    fi
+    echo "Done. The menu as it was is kept in /boot/no-stick/grub.cfg.before-no-stick"
+}
+
+# The undo: take the single No-Stick entry back out of the main menu. Disks, ISOs and No-Stick's own
+# menu are left alone, so adding any item to the boot menu again puts the entry back.
+do_unhook() {
+    if [ ! -e /etc/grub.d/40_nostick ] && ! grep -qs 'no-stick/grub.cfg' /boot/grub/grub.cfg; then
+        echo "No-Stick is not in your main boot menu."; return 0
+    fi
+    if [ ! -e /etc/grub.d/40_nostick ]; then
+        # the entry is there but this app did not put it there (set up by hand, or by a very early version)
+        OTHER=$(grep -ls 'no-stick/grub.cfg' /etc/grub.d/* 2>/dev/null | head -1)
+        echo "The No-Stick entry on this machine was not added by this app${OTHER:+ (it is in $OTHER)}, so it has been left alone."
+        echo "Your main boot menu has not been changed."
+        exit 3
+    fi
+    mkdir -p /boot/no-stick
+    if [ -e /etc/grub.d/40_nostick ]; then mv -f /etc/grub.d/40_nostick /boot/no-stick/40_nostick.removed; fi
+    if regen_main_menu gone; then
+        rm -f /boot/no-stick/40_nostick.removed
+        # a pending "boot No-Stick at the next restart" would now point at nothing
+        if command -v grub-editenv >/dev/null 2>&1; then
+            grub-editenv /boot/grub/grubenv unset next_entry 2>/dev/null || true
+            grub-editenv /boot/grub/grubenv unset nostick_once 2>/dev/null || true
+        fi
+        echo "Removed. Your disks and ISOs in ~/.no-stick are untouched."
+    else
+        if [ -e /boot/no-stick/40_nostick.removed ]; then mv -f /boot/no-stick/40_nostick.removed /etc/grub.d/40_nostick; fi
+        echo "Your main boot menu has not been changed."
+        exit 3
+    fi
 }
 
 do_menu() {
@@ -1406,6 +1545,7 @@ case "$MODE" in
     menu)     do_menu "$2" ;;
     bootnext) do_bootnext "${2:-}" ;;
     bootnow)  do_bootnow "$2" ;;
+    unhook)   do_unhook ;;
     *)        echo "usage: prepare IMG NAME OWNER | iso FILE ID OWNER | menu DIR | bootnext [ID] | bootnow IMG"; exit 1 ;;
 esac
 ]==]

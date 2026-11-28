@@ -85,7 +85,7 @@
       <div class="step"><h3>Install to a virtual disk</h3><p>The distro's own installer runs in a quick, safe VM and installs into a disk-image file. Minutes, not reboots.</p></div>
       <div class="step"><h3>Boot it for real</h3><p>Tick it into the No-Stick boot menu, then boot it at the next restart, or jump straight into it now. It runs on bare metal - full speed, all your hardware.</p></div>
     </div>
-    <div class="warn"><strong>Safe by design:</strong> the installer runs in a sandboxed VM that can only see the virtual disk, never your real drives. Your existing system is never touched, and your boot menu gains exactly one new entry: No-Stick.</div>
+    <div class="warn"><strong>Safe by design:</strong> the installer runs in a sandboxed VM that can only see the virtual disk, never your real drives, and no partitions are created, resized or removed. The one thing No-Stick changes on your system is the boot menu, which gains exactly one new entry: No-Stick. The new menu is checked before it replaces the old one, the old one is kept in <code>/boot/no-stick</code>, and right-clicking any row and choosing <em>Remove No-Stick from the main boot menu</em> takes the entry back out.</div>
   </div>
 </section>
 

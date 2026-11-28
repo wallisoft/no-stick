@@ -27,7 +27,12 @@ something to the boot menu. Re-run the same command to update.
 - **Install to a virtual disk.** The distro's own installer runs in a quick VM that can only see the
   disk-image file, never your real drives. No-Stick then prepares the result to boot on real hardware.
 - **One boot-menu entry.** Your main boot menu gains a single "No-Stick" entry. Everything else lives in
-  No-Stick's own menu, so your existing entries are never edited.
+  No-Stick's own menu, so your existing entries are never edited. The rebuilt menu is checked before it
+  replaces the old one, the old one is kept in `/boot/no-stick`, and right-click, *Remove No-Stick from the
+  main boot menu* takes the entry back out.
+- **It looks before it installs.** The two tools it can fetch for you (QEMU and kexec-tools) are only
+  requested once apt is confirmed healthy. If your package system has a problem, No-Stick says so and
+  changes nothing.
 - **One click puts something in the menu.** Each row has a marker: empty is not in the boot menu, orange is in it,
   green is the default. Right-click a row for the rest: default, rename, back up, delete. A timer can boot the
   default by itself.
@@ -66,7 +71,7 @@ Nothing is repartitioned, and deleting the file removes the system.
 
 ## Uninstall
 
-In No-Stick, untick everything from the boot menu first. Then:
+In No-Stick, right-click any row and choose *Remove No-Stick from the main boot menu*. Then:
 
 ```
 sudo rm -f /etc/grub.d/40_nostick && sudo rm -rf /boot/no-stick && sudo update-grub
