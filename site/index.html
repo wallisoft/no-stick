@@ -89,7 +89,7 @@
       <div class="step"><h3>Install to a virtual disk</h3><p>The distro's own installer runs in a quick, safe VM and installs into a disk-image file. Minutes, not reboots.</p></div>
       <div class="step"><h3>Boot it for real</h3><p>Tick it into the No-Stick boot menu, then boot it at the next restart, or jump straight into it now. It runs on bare metal - full speed, all your hardware.</p></div>
     </div>
-    <div class="warn"><strong>Safe by design:</strong> the installer runs in a sandboxed VM that can only see the virtual disk, never your real drives, and no partitions are created, resized or removed. The one thing No-Stick changes on your system is the boot menu, which gains exactly one new entry: No-Stick. The new menu is checked before it replaces the old one, the old one is kept in <code>/boot/no-stick</code>, and right-clicking any row and choosing <em>Remove No-Stick from the main boot menu</em> takes the entry back out.</div>
+    <div class="warn"><strong>Safe by design:</strong> the installer runs in a sandboxed VM that can only see the virtual disk, never your real drives. Nothing is ever repartitioned unless you ask for it. The one thing No-Stick changes on your system is the boot menu, which gains exactly one new entry: No-Stick. The new menu is checked before it replaces the old one, the old one is kept in <code>/boot/no-stick</code>, and right-clicking any row and choosing <em>Remove No-Stick from the main boot menu</em> takes the entry back out.</div>
   </div>
 </section>
 
@@ -99,7 +99,7 @@
     <div class="grid">
       <div class="card"><h3>Try a distro live</h3><p>Boot an ISO without installing anything, straight from your hard drive. New in this release, for Ubuntu, Mint, Debian and Arch ISOs.</p></div>
       <div class="card"><h3>Install to a VHD</h3><p>A full, real install inside a file. Make as many as you like - each is just a file you can copy, back up or delete.</p></div>
-      <div class="card"><h3>Dual-boot friendly</h3><p>Windows and your current Linux stay exactly where they are. No partitions are created, resized or removed.</p></div>
+      <div class="card"><h3>Dual-boot friendly</h3><p>Windows and your current Linux stay exactly where they are. Disks and ISOs are ordinary files, so today nothing is repartitioned at all. The optional No-Stick volume (see What's next) will be the one exception, and only when you ask for it.</p></div>
       <div class="card"><h3>Your boot menu, your rules</h3><p>Tick what appears in the menu, choose a default, and set a timer to boot it automatically. Or use Boot now to restart into a disk in seconds.</p></div>
       <div class="card"><h3>Tested on real hardware</h3><p>Debian 13, Linux Mint 22 and Fedora 41 install and boot today, and Ubuntu uses the same method. Arch is experimental; the immutable distros are next.</p></div>
       <div class="card"><h3>Open source</h3><p>MIT licensed and free, forever. Built with <a href="https://visualised.io">Visualised</a> - the whole app is two readable files, so you can <a href="https://github.com/wallisoft/no-stick">read exactly what it does</a> before you run it.</p></div>
@@ -113,7 +113,7 @@
     <p class="sub">No-Stick is Linux-only today. This is what is being built, and how far along each part is.</p>
     <div class="grid">
       <div class="card"><span class="tag preview">In preview</span><h3>Windows 10 and 11</h3><p>Install Windows from an ISO onto a virtual disk and add it to, or take it out of, the Windows boot menu. It uses only the tools that ship with Windows: nothing is installed and no boot file is replaced. Working on our test PC today; not in the download yet. A second copy of Windows needs its own licence from Microsoft, and No-Stick supplies neither Windows nor a key.</p></div>
-      <div class="card"><span class="tag planned">Planned</span><h3>A No-Stick volume</h3><p>An optional small partition of its own for No-Stick's installers and virtual disks. It covers what a plain file cannot: a fully encrypted disk (BitLocker or LUKS), which a boot menu cannot read, and reinstalling a machine with no USB stick at all. On Windows it is made by shrinking C: with Windows' own tools; on Linux from a swap partition, free space or a second drive. Only ever with your say-so.</p></div>
+      <div class="card"><span class="tag planned">Planned</span><h3>A No-Stick volume</h3><p>An optional small partition of its own for No-Stick's installers and virtual disks. It covers what a plain file cannot: a fully encrypted disk (BitLocker or LUKS), which a boot menu cannot read, and reinstalling a machine with no USB stick at all. On Windows it is needed when the drive is BitLocker-encrypted, and is made by shrinking C: with Windows' own tools. On Linux a swap partition is the convenient source, with free space or a second drive as alternatives. Only ever with your say-so.</p></div>
       <div class="card"><span class="tag planned">Planned</span><h3>Linux from a Windows PC</h3><p>Start a Linux ISO or virtual disk from a Windows machine with a one-time boot entry, so the PC goes back to Windows by itself afterwards. Proven on our test PC; it needs a signed boot loader before it can work with Secure Boot switched on.</p></div>
     </div>
   </div>
