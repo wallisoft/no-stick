@@ -48,6 +48,9 @@
   .note { font-size: 14px; color: var(--muted); }
   .warn { background: #FEF3C7; border: 1px solid #FDE68A; border-radius: 10px; padding: 14px 16px; font-size: 14px; color: #92400E; max-width: 760px; margin: 24px auto 0; }
   footer { border-top: 1px solid var(--line); padding: 28px 0; color: var(--muted); font-size: 14px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; margin-bottom: 8px; }
+  .tag.preview { background: #DBEAFE; color: #1E3A8A; }
+  .tag.planned { background: #F3F4F6; color: #4B5563; }
   @media (max-width: 760px) { .hero h1 { font-size: 32px; } nav a:not(.btn):not(.brand) { display: none; } }
 </style>
 </head>
@@ -58,6 +61,7 @@
       <a class="brand" href="/"><img src="/nostick-128.png" alt="">No-Stick</a>
       <a href="#how">How it works</a>
       <a href="#features">Features</a>
+      <a href="#next">What's next</a>
       <a href="https://github.com/wallisoft/no-stick">GitHub</a>
       <a class="btn" href="#download">Download</a>
     </nav>
@@ -103,12 +107,24 @@
   </div>
 </section>
 
+<section id="next">
+  <div class="wrap">
+    <h2>What's next</h2>
+    <p class="sub">No-Stick is Linux-only today. This is what is being built, and how far along each part is.</p>
+    <div class="grid">
+      <div class="card"><span class="tag preview">In preview</span><h3>Windows 10 and 11</h3><p>Install Windows from an ISO onto a virtual disk and add it to, or take it out of, the Windows boot menu. It uses only the tools that ship with Windows: nothing is installed and no boot file is replaced. Working on our test PC today; not in the download yet. A second copy of Windows needs its own licence from Microsoft, and No-Stick supplies neither Windows nor a key.</p></div>
+      <div class="card"><span class="tag planned">Planned</span><h3>A No-Stick volume</h3><p>An optional small partition of its own for No-Stick's installers and virtual disks. It covers what a plain file cannot: a fully encrypted disk (BitLocker or LUKS), which a boot menu cannot read, and reinstalling a machine with no USB stick at all. On Windows it is made by shrinking C: with Windows' own tools; on Linux from a swap partition, free space or a second drive. Only ever with your say-so.</p></div>
+      <div class="card"><span class="tag planned">Planned</span><h3>Linux from a Windows PC</h3><p>Start a Linux ISO or virtual disk from a Windows machine with a one-time boot entry, so the PC goes back to Windows by itself afterwards. Proven on our test PC; it needs a signed boot loader before it can work with Secure Boot switched on.</p></div>
+    </div>
+  </div>
+</section>
+
 <section id="download" class="download">
   <div class="wrap">
     <h2>Download No-Stick</h2>
     <p class="sub" style="margin:0 auto">Free and open source. Runs on Ubuntu, Mint, Debian and similar with the GRUB boot menu.</p>
     <div class="code"><code id="cmd">curl -fsSL https://github.com/wallisoft/no-stick/releases/latest/download/install.sh | bash</code><button data-copy="cmd">Copy</button></div>
-    <p class="note" style="margin-top:14px">Installs into your home folder, with the Visualised runtime it needs. Run it from your app menu, or <code>no-stick</code> in a terminal. Windows is not supported yet.</p>
+    <p class="note" style="margin-top:14px">Installs into your home folder, with the Visualised runtime it needs. Run it from your app menu, or <code>no-stick</code> in a terminal. Windows support is in preview and is not in this download yet.</p>
   </div>
 </section>
 
