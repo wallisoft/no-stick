@@ -5,9 +5,11 @@ installed, no driver is added and no boot file is replaced: the only thing ever 
 No-Stick folder is ONE entry in the boot menu, and "unhook" takes it out again.
 
   nostick-win.ps1 status  [-Vhd FILE]                 what is in the boot menu, and is this PC ready?
-  nostick-win.ps1 newvhd  -Iso FILE -Vhd FILE [-SizeGB 64] [-Index 1]
+  nostick-win.ps1 newvhd  -Iso FILE -Vhd FILE [-SizeGB 64] [-Index 1] [-User NAME]
                                                       make a virtual disk and copy Windows onto it
-  nostick-win.ps1 hook    -Vhd FILE [-Name TEXT]      DO:   add the disk to the boot menu (default unchanged)
+  nostick-win.ps1 hook    -Vhd FILE [-Name TEXT] [-FirstRun]
+                                                      DO:   add the disk to the boot menu (default unchanged;
+                                                      with -FirstRun it is the default until its setup is done)
   nostick-win.ps1 unhook  -Vhd FILE                   UNDO: take it out of the boot menu again
   nostick-win.ps1 bootonce -Vhd FILE                  start it at the next restart only, then back to normal
 
@@ -23,6 +25,8 @@ param(
     [string]$Name = '',
     [int]$SizeGB = 64,
     [int]$Index = 1,
+    [string]$User = '',
+    [switch]$FirstRun,
     [switch]$Elevate,
     [string]$Log = ''
 )
@@ -90,6 +94,48 @@ function Get-Blockers([string]$file) {
     }
     $why
 }
+# Seen from inside a Windows that started from a virtual disk, bcdedit shows that entry as "locate=...", not
+# "vhd=...", so the boot menu cannot tell us. The disk itself can: its bus type is "File Backed Virtual".
+function Test-InVirtualDisk {
+    try { [bool](Get-Disk | Where-Object { $_.IsBoot -and $_.BusType -eq 'File Backed Virtual' }) } catch { $false }
+}
+# The real id of the Windows that is running now ({current} means something else once another Windows is running).
+function Get-CurrentId {
+    if (((& bcdedit.exe /enum '{current}' /v) -join ' ') -match '\{[0-9a-fA-F-]{36}\}') { $Matches[0] } else { '' }
+}
+# First start without questions: a local account, no welcome screens, and one automatic sign-in.
+function Write-AnswerFile([string]$root, [string]$user) {
+    $ui = 'en-US'
+    $intl = (& dism.exe "/Image:$root" /Get-Intl) -join "`n"
+    if ($intl -match 'Default system UI language\s*:\s*([A-Za-z-]+)') { $ui = $Matches[1] }
+    $here = (Get-Culture).Name
+    $xml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+ <settings pass="oobeSystem">
+  <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+   <InputLocale>$here</InputLocale><SystemLocale>$here</SystemLocale><UILanguage>$ui</UILanguage><UserLocale>$here</UserLocale>
+  </component>
+  <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+   <OOBE><HideEULAPage>true</HideEULAPage><HideOEMRegistrationScreen>true</HideOEMRegistrationScreen><HideOnlineAccountScreens>true</HideOnlineAccountScreens><HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE><ProtectYourPC>3</ProtectYourPC></OOBE>
+   <UserAccounts><LocalAccounts><LocalAccount wcm:action="add"><Name>$user</Name><Group>Administrators</Group><Password><Value></Value><PlainText>true</PlainText></Password></LocalAccount></LocalAccounts></UserAccounts>
+   <AutoLogon><Enabled>true</Enabled><LogonCount>1</LogonCount><Username>$user</Username><Password><Value></Value><PlainText>true</PlainText></Password></AutoLogon>
+  </component>
+ </settings>
+</unattend>
+"@
+    New-Item -ItemType Directory "$root\Windows\Panther" -Force | Out-Null
+    Set-Content -LiteralPath "$root\Windows\Panther\unattend.xml" -Value $xml -Encoding UTF8
+}
+# When its setup has finished, the new Windows hands the default start back to the Windows that made it.
+function Write-HandBack([string]$root, [string]$homeId) {
+    if (-not $homeId) { return }
+    New-Item -ItemType Directory "$root\Windows\Setup\Scripts" -Force | Out-Null
+    Set-Content -LiteralPath "$root\Windows\Setup\Scripts\SetupComplete.cmd" -Encoding ASCII -Value @(
+        '@echo off', 'rem No-Stick: setup is finished, so the PC goes back to starting its usual Windows by default.',
+        "bcdedit /default $homeId", 'del "%~f0"')
+}
+
 function Get-FastStartup {
     try { [int](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -ErrorAction Stop).HiberbootEnabled -eq 1 } catch { $false }
 }
@@ -111,6 +157,8 @@ if (-not (Test-Admin)) {
            '-Vhd', ('"{0}"' -f $Vhd), '-SizeGB', $SizeGB, '-Index', $Index, '-Log', ('"{0}"' -f $relay))
     if ($Iso)  { $a += '-Iso',  ('"{0}"' -f $Iso) }
     if ($Name) { $a += '-Name', ('"{0}"' -f $Name) }
+    if ($User) { $a += '-User', ('"{0}"' -f $User) }
+    if ($FirstRun) { $a += '-FirstRun' }
     try { $p = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -PassThru -ArgumentList $a }
     catch { Refuse 'administrator permission was not given.' }
     $null = $p.Handle                                   # keeps the exit code readable once it has finished
@@ -182,6 +230,8 @@ switch ($Mode) {
         Fail "$($_.Exception.Message) The half-made disk has been removed."
     }
     Dismount-DiskImage $Iso | Out-Null
+    Write-HandBack "${letter}:" (Get-CurrentId)
+    if ($User) { Write-AnswerFile "${letter}:" $User; Say "First start will make the account '$User' (no password) and skip the welcome screens." }
     $ok = Test-Path "${letter}:\Windows\System32\winload.efi"
     Dismount-DiskImage $Vhd | Out-Null
     if (-not $ok) { Fail 'Windows was copied but its boot loader is missing. The disk has been left for inspection.' }
@@ -217,6 +267,16 @@ switch ($Mode) {
         & bcdedit.exe /delete $id /cleanup | Out-Null
         Fail 'the boot menu did not read back as expected, so the entry was taken out again.'
     }
+    if ($FirstRun) {
+        # while it sets itself up it restarts more than once, so it has to be what the PC starts by default;
+        # the script put inside it by newvhd hands the default back when setup has finished
+        $homeId = Get-CurrentId
+        Set-Content (Join-Path $NsDir 'default-before-first-run.txt') $homeId -Encoding ASCII
+        & bcdedit.exe /default $id | Out-Null
+        Say "Added to the boot menu as '$Name' ($id) and made the default while it sets itself up."
+        Say "It hands the default back to your usual Windows when setup is finished. To do that by hand: bcdedit /default $homeId"
+        exit 0
+    }
     Say "Added to the boot menu as '$Name' ($id). Your usual Windows is still the default."
     Say 'To try it: restart and pick it from the menu, or use  bootonce  to start it at the next restart only.'
     if (Get-FastStartup) { Say 'Fast Startup is on: use Restart, not Shut down, when switching between the two.' }
@@ -226,6 +286,7 @@ switch ($Mode) {
 'unhook' {
     $mine = @(Get-OurEntries $Vhd)
     if (-not $mine.Count) { Say 'Not in the boot menu. Nothing to do.'; exit 0 }
+    if (Test-InVirtualDisk) { Refuse 'this Windows is itself running from a virtual disk. Restart into your usual Windows first.' }
     $cur = ((& bcdedit.exe /enum '{current}' /v) -join ' ')
     foreach ($e in $mine) { if ($cur -match [regex]::Escape($e.Id)) { Refuse 'you are running from this disk right now. Restart into your usual Windows first.' } }
     $before = @(Get-BootEntries).Count
