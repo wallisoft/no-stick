@@ -1,0 +1,511 @@
+#!/usr/bin/env vml
+# No-Stick for Windows (preview): install Windows onto a virtual disk and add or remove it from the boot menu,
+# with nothing but the tools that ship with Windows. Run with:  vml no-stick-win.vml
+#
+# How it is put together:
+#   - this window only asks questions and shows what happened;
+#   - the work is done by one PowerShell helper, which travels inside this file (the Helper script at the
+#     bottom) and is written out fresh each time the window opens;
+#   - each job asks Windows for administrator permission once (the usual UAC prompt);
+#   - the only thing ever changed outside C:\NoStick is ONE boot-menu entry, and Remove takes it out again.
+#
+# The Helper script below is windows/nostick-win.ps1, embedded by windows/embed.py. Edit the .ps1 and re-embed;
+# do not edit the copy in here.
+
+@Window NoStickWin
+Title=No-Stick for Windows (preview)
+Width=780
+Height=500
+Resizable=false
+OnOpened=Load
+
+@DockPanel Root
+Parent=NoStickWin
+
+@Border Header
+Parent=Root
+DockPanel.Dock=Top
+Height=42
+Background=#1E3A8A
+Padding=18,0
+
+@TextBlock Title
+Parent=Header
+Text=No-Stick for Windows
+FontSize=18
+FontWeight=Bold
+Foreground=White
+VerticalAlignment=Center
+
+@Border Sidebar
+Parent=Root
+DockPanel.Dock=Right
+Width=235
+Background=#F9FAFB
+BorderBrush=#E5E7EB
+BorderThickness=1,0,0,0
+
+@StackPanel Buttons
+Parent=Sidebar
+Margin=14,10,14,12
+Spacing=6
+
+@Button btnCheck
+Parent=Buttons
+Content=Check this PC
+Padding=10,5
+OnClick=CheckPc
+
+@TextBlock DiskHead
+Parent=Buttons
+Text=WINDOWS DISK
+FontSize=10
+FontWeight=Bold
+Foreground=#2563EB
+Margin=0,8,0,0
+
+@Button btnInstall
+Parent=Buttons
+Content=Install Windows from an ISO...
+Padding=10,5
+OnClick=InstallWindows
+
+@Button btnChoose
+Parent=Buttons
+Content=Choose an existing disk...
+Padding=10,5
+OnClick=ChooseDisk
+
+@TextBlock MenuHead
+Parent=Buttons
+Text=BOOT MENU
+FontSize=10
+FontWeight=Bold
+Foreground=#2563EB
+Margin=0,8,0,0
+
+@Button btnHook
+Parent=Buttons
+Content=Add to the boot menu
+Padding=10,5
+OnClick=HookDisk
+
+@Button btnUnhook
+Parent=Buttons
+Content=Remove from the boot menu
+Padding=10,5
+OnClick=UnhookDisk
+
+@Button btnOnce
+Parent=Buttons
+Content=Start it at the next restart
+Padding=10,5
+OnClick=BootOnce
+
+@DockPanel Main
+Parent=Root
+Margin=14,10,14,12
+
+@TextBlock diskLabel
+Parent=Main
+DockPanel.Dock=Top
+Text=Disk:
+FontSize=13
+FontWeight=Bold
+Foreground=#111827
+Margin=0,0,0,6
+
+@Border StatusWrap
+Parent=Main
+DockPanel.Dock=Bottom
+Height=30
+Background=#F3F4F6
+BorderBrush=#E5E7EB
+BorderThickness=1,1,1,1
+Padding=10,0
+Margin=0,6,0,0
+
+@TextBlock statusText
+Parent=StatusWrap
+Text=Loading...
+Foreground=#4B5563
+FontSize=11
+VerticalAlignment=Center
+
+@ListBox joblog
+Parent=Main
+Background=#0F172A
+Foreground=#86EFAC
+FontFamily=monospace
+
+@Script Load
+Interpreter=lua
+<<LUA
+-- the helper travels inside this file and is written out fresh, so the two can never drift apart
+NSW_HELPER = Vml("ToolsFolder") .. "\\nostick-win.ps1"
+Vml("FileWrite", NSW_HELPER, Vml("RunScript", "Helper"))
+
+NSW_DIR = "C:\\NoStick"
+NSW_VHD = Vml("GetSetting", "nsw_vhd")
+if NSW_VHD == nil or NSW_VHD == "" then NSW_VHD = NSW_DIR .. "\\windows.vhdx" end
+
+-- a value inside single quotes for PowerShell (a quote inside it is doubled)
+function nsw_q(s)
+    local t = tostring(s):gsub("'", "''")
+    return "'" .. t .. "'"
+end
+
+function nsw_show()
+    Vml("SetProperty", "diskLabel", "Text", "Disk:  " .. NSW_VHD)
+end
+
+-- run one helper job. The helper asks Windows for administrator permission itself (-Elevate) and
+-- relays what the elevated run says, line by line, into the log.
+function nsw_run(title, mode, extra)
+    Vml("SetProperty", "joblog", "Items", "")
+    Vml("SetProperty", "statusText", "Text", title .. "...  (Windows will ask for administrator permission)")
+    local cmd = "Set-ExecutionPolicy -Scope Process Bypass -Force; & " .. nsw_q(NSW_HELPER) .. " " .. mode ..
+                " -Vhd " .. nsw_q(NSW_VHD) .. " " .. (extra or "") .. " -Elevate; exit $LASTEXITCODE"
+    CURRENT_JOB = Vml("RunProcess", cmd, "joblog", "JobDone", "powershell")
+    if CURRENT_JOB == nil or CURRENT_JOB == "" then
+        Vml("SetProperty", "statusText", "Text", "PowerShell was not found, so nothing was started.")
+    end
+end
+
+nsw_show()
+Vml("SetProperty", "statusText", "Text", "Ready. 'Check this PC' shows what No-Stick would find, and changes nothing.")
+LUA
+
+@Script JobDone
+Interpreter=lua
+<<LUA
+local code = Vml("GetSetting", "exit_code")
+if code == "0" then
+    Vml("SetProperty", "statusText", "Text", "Done.")
+elseif code == "1" then
+    Vml("SetProperty", "statusText", "Text", "Not done: the reason is in the log. Nothing was changed.")
+else
+    Vml("SetProperty", "statusText", "Text", "Something went wrong: the log says what.")
+end
+LUA
+
+@Script CheckPc
+Interpreter=lua
+<<LUA
+nsw_run("Checking this PC", "status")
+LUA
+
+@Script InstallWindows
+Interpreter=lua
+<<LUA
+local iso = Vml("FileOpenDialog", "Choose a Windows ISO", "iso")
+if iso == nil or iso == "" then return end
+local name = Vml("PromptDialog", "Install Windows", "A short name for the new disk (letters and numbers):", "windows")
+if name == nil or name == "" then return end
+name = name:gsub("[^%w%-_]", "")
+if name == "" then return end
+local vhd = NSW_DIR .. "\\" .. name .. ".vhdx"
+if Vml("ConfirmDialog", "Make a new 64 GB virtual disk here:\n" .. vhd .. "\n\nand copy Windows onto it from:\n" .. iso ..
+       "\n\nYour existing Windows and its boot menu are not touched by this step." ..
+       "\n\nA second copy of Windows needs its own licence from Microsoft. " ..
+       "No-Stick supplies neither Windows nor a product key.", "Install Windows") ~= "true" then return end
+NSW_VHD = vhd
+Vml("SetSetting", "nsw_vhd", NSW_VHD)
+nsw_show()
+nsw_run("Installing Windows onto a virtual disk", "newvhd", "-Iso " .. nsw_q(iso))
+LUA
+
+@Script ChooseDisk
+Interpreter=lua
+<<LUA
+local f = Vml("FileOpenDialog", "Choose a virtual disk", "vhdx", NSW_DIR)
+if f == nil or f == "" then return end
+NSW_VHD = f:gsub("/", "\\")
+Vml("SetSetting", "nsw_vhd", NSW_VHD)
+nsw_show()
+Vml("SetProperty", "statusText", "Text", "Disk chosen.")
+LUA
+
+@Script HookDisk
+Interpreter=lua
+<<LUA
+if Vml("ConfirmDialog", "Add this disk to the boot menu?\n\n" .. NSW_VHD ..
+       "\n\nYour usual Windows stays the default. The menu as it is now is saved in C:\\NoStick first, " ..
+       "and 'Remove from the boot menu' takes the entry out again.", "Add to the boot menu") ~= "true" then return end
+nsw_run("Adding to the boot menu", "hook")
+LUA
+
+@Script UnhookDisk
+Interpreter=lua
+<<LUA
+if Vml("ConfirmDialog", "Remove this disk from the boot menu?\n\n" .. NSW_VHD ..
+       "\n\nThe disk itself is not deleted.", "Remove from the boot menu") ~= "true" then return end
+nsw_run("Removing from the boot menu", "unhook")
+LUA
+
+@Script BootOnce
+Interpreter=lua
+<<LUA
+if Vml("ConfirmDialog", "Start from this disk at the next restart, once?\n\n" .. NSW_VHD ..
+       "\n\nAfter that one start the PC goes back to your usual Windows by itself." ..
+       "\n\nUse Restart (not Shut down) to go there.", "Start it at the next restart") ~= "true" then return end
+nsw_run("Setting a one-time start", "bootonce")
+LUA
+
+@Script Helper
+Interpreter=lua
+<<LUA
+return [==[
+<#
+No-Stick for Windows: the helper that does the privileged work. Windows PowerShell 5.1 or later.
+Every step uses tools that ship with Windows (diskpart, DISM, bcdedit, the Storage cmdlets). Nothing is
+installed, no driver is added and no boot file is replaced: the only thing ever changed outside the
+No-Stick folder is ONE entry in the boot menu, and "unhook" takes it out again.
+
+  nostick-win.ps1 status  [-Vhd FILE]                 what is in the boot menu, and is this PC ready?
+  nostick-win.ps1 newvhd  -Iso FILE -Vhd FILE [-SizeGB 64] [-Index 1]
+                                                      make a virtual disk and copy Windows onto it
+  nostick-win.ps1 hook    -Vhd FILE [-Name TEXT]      DO:   add the disk to the boot menu (default unchanged)
+  nostick-win.ps1 unhook  -Vhd FILE                   UNDO: take it out of the boot menu again
+  nostick-win.ps1 bootonce -Vhd FILE                  start it at the next restart only, then back to normal
+
+Add -Elevate when starting it from an ordinary (non-administrator) window: it asks Windows for administrator
+permission (the usual UAC prompt), runs itself again with it, and relays what that run says, line by line.
+
+Exit codes: 0 done, 1 refused (nothing changed), 2 failed part-way (the message says what to check).
+#>
+param(
+    [Parameter(Position = 0)][ValidateSet('status', 'newvhd', 'hook', 'unhook', 'bootonce')][string]$Mode = 'status',
+    [string]$Vhd = 'C:\NoStick\windows.vhdx',
+    [string]$Iso = '',
+    [string]$Name = '',
+    [int]$SizeGB = 64,
+    [int]$Index = 1,
+    [switch]$Elevate,
+    [string]$Log = ''
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$NsDir = 'C:\NoStick'
+
+# everything said goes through here: to the screen, or (when run elevated on someone's behalf) to the log they read
+function Say([string]$t) { if ($Log) { Add-Content -LiteralPath $Log -Value $t -Encoding UTF8 } else { Write-Output $t } }
+function Refuse([string]$t) { Say "REFUSED: $t"; Say 'Nothing has been changed.'; exit 1 }
+function Fail([string]$t) { Say "FAILED: $t"; exit 2 }
+
+function Test-Admin {
+    $p = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# bcdedit's labels are translated on non-English Windows, so entries are read by shape, never by label:
+# blocks are separated by blank lines, the first {guid} in a block is its identifier, and a native-boot
+# disk shows up as  vhd=[C:]\path\file.vhdx  in the block.
+function Get-BootEntries {
+    $out = (& bcdedit.exe /enum osloader /v) -join "`n"
+    $list = @()
+    foreach ($block in ($out -split "(\r?\n){2,}")) {
+        if ($block -notmatch '\{[0-9a-fA-F-]{36}\}') { continue }
+        $id = $Matches[0]
+        $file = ''
+        if ($block -match 'vhd=\[([A-Za-z]:)\]([^,\r\n]+)') { $file = ($Matches[1] + $Matches[2]).Trim() }
+        $list += [pscustomobject]@{ Id = $id; Vhd = $file }
+    }
+    $list
+}
+function Get-OurEntries([string]$file) {
+    @(Get-BootEntries | Where-Object { $_.Vhd -and ($_.Vhd -ieq $file) })
+}
+function Get-BcdPath([string]$file) {
+    # C:\NoStick\x.vhdx  ->  vhd=[C:]\NoStick\x.vhdx
+    $full = [IO.Path]::GetFullPath($file)
+    'vhd=[' + $full.Substring(0, 2) + ']' + $full.Substring(2)
+}
+
+# Things that make Windows unable (or unsafe) to start from a virtual disk kept on this drive.
+function Get-Blockers([string]$file) {
+    $why = @()
+    $letter = ([IO.Path]::GetFullPath($file)).Substring(0, 1)
+    try {
+        $disk = Get-Partition -DriveLetter $letter | Get-Disk
+        if ($disk.BusType -eq 'USB') { $why += "Drive ${letter}: is a USB drive. Windows cannot start from a virtual disk kept on USB; put it on an internal drive." }
+    } catch { }
+    try {
+        $bl = Get-BitLockerVolume -MountPoint "${letter}:" -ErrorAction Stop
+        if ($bl.VolumeStatus -ne 'FullyDecrypted') {
+            $why += "Drive ${letter}: is BitLocker-encrypted. Microsoft does not support starting Windows from a virtual disk on an encrypted drive; keep the disk on an unencrypted volume."
+        }
+    } catch { }
+    if (Test-Path $file) {
+        try {
+            $img = Get-DiskImage -ImagePath $file
+            $grow = [math]::Max(0, $img.Size - $img.FileSize)
+            $free = (Get-Volume -DriveLetter $letter).SizeRemaining
+            if ($free -lt ($grow + 8GB)) {
+                $why += ("Drive ${letter}: has {0:N0} GB free, but this disk grows to its full {1:N0} GB when it starts and Windows also needs room for a page file. Free up space first." -f ($free / 1GB), ($img.Size / 1GB))
+            }
+        } catch { }
+    }
+    $why
+}
+function Get-FastStartup {
+    try { [int](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -ErrorAction Stop).HiberbootEnabled -eq 1 } catch { $false }
+}
+function Save-BootBackup {
+    New-Item -ItemType Directory $NsDir -Force | Out-Null
+    $first = Join-Path $NsDir 'bcd-before-no-stick'
+    if (-not (Test-Path $first)) { & bcdedit.exe /export $first | Out-Null; Say "Boot menu as it was before No-Stick saved to $first" }
+    $prev = Join-Path $NsDir 'bcd-previous'
+    Remove-Item $prev -Force -ErrorAction SilentlyContinue
+    & bcdedit.exe /export $prev | Out-Null
+    if (-not (Test-Path $prev)) { Refuse 'could not save a backup of the boot menu, so it was left alone.' }
+}
+
+if (-not (Test-Admin)) {
+    if (-not $Elevate) { Refuse 'this needs an administrator PowerShell (or add -Elevate to be asked for permission).' }
+    # ask for permission, run this same file again with it, and pass on what it says as it says it
+    $relay = Join-Path (Split-Path -Parent $PSCommandPath) ('nostick-' + [guid]::NewGuid().ToString('N') + '.log')
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath), $Mode,
+           '-Vhd', ('"{0}"' -f $Vhd), '-SizeGB', $SizeGB, '-Index', $Index, '-Log', ('"{0}"' -f $relay))
+    if ($Iso)  { $a += '-Iso',  ('"{0}"' -f $Iso) }
+    if ($Name) { $a += '-Name', ('"{0}"' -f $Name) }
+    try { $p = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -PassThru -ArgumentList $a }
+    catch { Refuse 'administrator permission was not given.' }
+    $null = $p.Handle                                   # keeps the exit code readable once it has finished
+    $seen = 0
+    do {
+        Start-Sleep -Milliseconds 400
+        if (Test-Path $relay) {
+            $lines = @(Get-Content -LiteralPath $relay -Encoding UTF8)
+            if ($lines.Count -gt $seen) { $lines[$seen..($lines.Count - 1)]; $seen = $lines.Count }
+        }
+    } while (-not $p.HasExited)
+    if (Test-Path $relay) {
+        $lines = @(Get-Content -LiteralPath $relay -Encoding UTF8)
+        if ($lines.Count -gt $seen) { $lines[$seen..($lines.Count - 1)] }
+        Remove-Item -LiteralPath $relay -Force -ErrorAction SilentlyContinue
+    }
+    exit $p.ExitCode
+}
+$Vhd = [IO.Path]::GetFullPath($Vhd)
+trap { Say "FAILED: $($_.Exception.Message)"; exit 2 }
+
+switch ($Mode) {
+
+'status' {
+    $os = Get-CimInstance Win32_OperatingSystem
+    Say ("PC: {0}, build {1}" -f $os.Caption, $os.BuildNumber)
+    $all = @(Get-BootEntries)
+    $vhds = @($all | Where-Object { $_.Vhd })
+    Say ("Boot menu: {0} entr{1}, {2} of them a virtual disk" -f $all.Count, $(if ($all.Count -eq 1) { 'y' } else { 'ies' }), $vhds.Count)
+    foreach ($e in $vhds) { Say ("  {0}  {1}{2}" -f $e.Id, $e.Vhd, $(if (Test-Path $e.Vhd) { '' } else { '   (FILE MISSING)' })) }
+    if (Test-Path $Vhd) {
+        $img = Get-DiskImage -ImagePath $Vhd
+        Say ("Disk: {0}  ({1:N1} GB used of {2:N0} GB, {3}, {4})" -f $Vhd, ($img.FileSize / 1GB), ($img.Size / 1GB),
+            $(if ($img.Attached) { 'attached' } else { 'not attached' }),
+            $(if (@(Get-OurEntries $Vhd).Count) { 'IN the boot menu' } else { 'not in the boot menu' }))
+    } else { Say "Disk: $Vhd does not exist yet" }
+    $b = @(Get-Blockers $Vhd)
+    if ($b.Count) { $b | ForEach-Object { Say "Blocker: $_" } } else { Say 'Ready: nothing on this PC stands in the way.' }
+    if (Get-FastStartup) { Say 'Note: Fast Startup is on. Always use Restart (not Shut down) when switching between the two Windows.' }
+    exit 0
+}
+
+'newvhd' {
+    if (-not $Iso -or -not (Test-Path $Iso)) { Refuse "the ISO was not found: $Iso" }
+    if (Test-Path $Vhd) { Refuse "$Vhd already exists." }
+    $b = @(Get-Blockers $Vhd); if ($b.Count) { Refuse ($b -join ' ') }
+    $letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Get-Volume -DriveLetter $_ -ErrorAction SilentlyContinue) -and -not (Test-Path "${_}:\") } | Select-Object -Last 1)
+    if (-not $letter) { Refuse 'no spare drive letter to work with.' }
+    New-Item -ItemType Directory (Split-Path $Vhd) -Force | Out-Null
+    Say "Creating $Vhd ($SizeGB GB, grows as it fills)..."
+    $script = Join-Path $env:TEMP 'nostick-diskpart.txt'
+    Set-Content $script -Encoding ASCII -Value @(
+        "create vdisk file=`"$Vhd`" maximum=$($SizeGB * 1024) type=expandable", 'attach vdisk', 'convert gpt',
+        'create partition primary', 'format quick fs=ntfs label="NoStick"', "assign letter=$letter")
+    & diskpart.exe /s $script | Out-Null
+    Remove-Item $script -Force -ErrorAction SilentlyContinue
+    if (-not (Test-Path "${letter}:\")) { Remove-Item $Vhd -Force -ErrorAction SilentlyContinue; Fail 'the new disk did not come up. It has been removed again.' }
+    try {
+        Say 'Copying Windows onto it (a few minutes)...'
+        $m = Mount-DiskImage $Iso -PassThru
+        $src = ($m | Get-Volume).DriveLetter
+        $wim = Get-ChildItem "${src}:\sources\install.*" | Where-Object { $_.Extension -in '.wim', '.esd' } | Select-Object -First 1
+        if (-not $wim) { throw 'this ISO has no Windows image in it (sources\install.wim).' }
+        Expand-WindowsImage -ImagePath $wim.FullName -Index $Index -ApplyPath "${letter}:\" | Out-Null
+    } catch {
+        Dismount-DiskImage $Iso -ErrorAction SilentlyContinue | Out-Null
+        Dismount-DiskImage $Vhd -ErrorAction SilentlyContinue | Out-Null
+        Remove-Item $Vhd -Force -ErrorAction SilentlyContinue
+        Fail "$($_.Exception.Message) The half-made disk has been removed."
+    }
+    Dismount-DiskImage $Iso | Out-Null
+    $ok = Test-Path "${letter}:\Windows\System32\winload.efi"
+    Dismount-DiskImage $Vhd | Out-Null
+    if (-not $ok) { Fail 'Windows was copied but its boot loader is missing. The disk has been left for inspection.' }
+    Say "Done. Windows is on $Vhd. It is not in the boot menu yet."
+    Say 'Reminder: a second copy of Windows needs its own licence from Microsoft. No-Stick supplies neither Windows nor a key.'
+    exit 0
+}
+
+'hook' {
+    if (-not (Test-Path $Vhd)) { Refuse "the disk was not found: $Vhd" }
+    if (@(Get-OurEntries $Vhd).Count) { Say 'Already in the boot menu. Nothing to do.'; exit 0 }
+    $b = @(Get-Blockers $Vhd); if ($b.Count) { Refuse ($b -join ' ') }
+    if (-not $Name) { $Name = 'No-Stick: ' + [IO.Path]::GetFileNameWithoutExtension($Vhd) }
+    $before = @(Get-BootEntries).Count
+    Save-BootBackup
+    # copy this PC's own, working entry and point the copy at the virtual disk: the Microsoft-documented way
+    $res = (& bcdedit.exe /copy '{current}' /d $Name) -join ' '
+    if ($res -notmatch '\{[0-9a-fA-F-]{36}\}') { Fail "the boot menu would not take a new entry: $res" }
+    $id = $Matches[0]
+    $dev = Get-BcdPath $Vhd
+    try {
+        & bcdedit.exe /set $id device $dev | Out-Null;   if ($LASTEXITCODE) { throw 'device' }
+        & bcdedit.exe /set $id osdevice $dev | Out-Null; if ($LASTEXITCODE) { throw 'osdevice' }
+        & bcdedit.exe /set $id detecthal on | Out-Null
+        & bcdedit.exe /deletevalue $id resumeobject 2>$null | Out-Null      # it must never resume the other Windows' sleep image
+        & bcdedit.exe /displayorder $id /addlast | Out-Null
+    } catch {
+        & bcdedit.exe /delete $id /cleanup | Out-Null
+        Fail 'the new entry could not be pointed at the disk, so it was taken out again. The boot menu is as it was.'
+    }
+    $mine = @(Get-OurEntries $Vhd)
+    if ($mine.Count -ne 1 -or @(Get-BootEntries).Count -ne ($before + 1)) {
+        & bcdedit.exe /delete $id /cleanup | Out-Null
+        Fail 'the boot menu did not read back as expected, so the entry was taken out again.'
+    }
+    Say "Added to the boot menu as '$Name' ($id). Your usual Windows is still the default."
+    Say 'To try it: restart and pick it from the menu, or use  bootonce  to start it at the next restart only.'
+    if (Get-FastStartup) { Say 'Fast Startup is on: use Restart, not Shut down, when switching between the two.' }
+    exit 0
+}
+
+'unhook' {
+    $mine = @(Get-OurEntries $Vhd)
+    if (-not $mine.Count) { Say 'Not in the boot menu. Nothing to do.'; exit 0 }
+    $cur = ((& bcdedit.exe /enum '{current}' /v) -join ' ')
+    foreach ($e in $mine) { if ($cur -match [regex]::Escape($e.Id)) { Refuse 'you are running from this disk right now. Restart into your usual Windows first.' } }
+    $before = @(Get-BootEntries).Count
+    Save-BootBackup
+    foreach ($e in $mine) { & bcdedit.exe /delete $e.Id /cleanup | Out-Null }
+    & bcdedit.exe /deletevalue '{bootmgr}' bootsequence 2>$null | Out-Null   # a pending "start it once" would point at nothing
+    if (@(Get-OurEntries $Vhd).Count -or @(Get-BootEntries).Count -ne ($before - $mine.Count)) {
+        Fail "the boot menu did not read back as expected. The menu as it was is in $NsDir\bcd-previous (restore with: bcdedit /import)."
+    }
+    Say "Removed from the boot menu. The disk itself ($Vhd) is untouched."
+    exit 0
+}
+
+'bootonce' {
+    $mine = @(Get-OurEntries $Vhd)
+    if (-not $mine.Count) { Refuse 'this disk is not in the boot menu yet. Add it first (hook).' }
+    & bcdedit.exe /bootsequence $mine[0].Id | Out-Null
+    if ($LASTEXITCODE) { Fail 'the one-time start could not be set.' }
+    Say 'Set. The NEXT restart starts from this disk, once. After that the PC goes back to your usual Windows by itself.'
+    Say 'Use Restart (not Shut down) to go there.'
+    exit 0
+}
+}
+]==]
+LUA
