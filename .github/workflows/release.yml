@@ -17,25 +17,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: v
-        name: Tag must match the version in the window title
+        name: Tag must match the app's version
         run: |
           TAG="${GITHUB_REF_NAME#v}"
-          CODE=$(grep -m1 '^Title=No-Stick ' no-stick.vml | awk '{print $2}')
+          CODE=$(sed -n 's/^Version=//p' no-stick.vml | head -1)
           echo "tag=$TAG code=$CODE"
-          [ "$TAG" = "$CODE" ] || { echo "::error::Tag v$TAG doesn't match 'Title=No-Stick $CODE' in no-stick.vml"; exit 1; }
+          [ "$TAG" = "$CODE" ] || { echo "::error::Tag v$TAG doesn't match 'Version=$CODE' in no-stick.vml"; exit 1; }
           echo "version=$TAG" >> "$GITHUB_OUTPUT"
       - name: Check the scripts (Lua and shell syntax)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq lua5.4
           mkdir chk
-          for f in no-stick download; do
+          for f in no-stick download settings; do
             awk -v pre="chk/$f-" '/^@Script /{name=$2} /^<<LUA$/{inb=1; out=pre name ".lua"; next} /^LUA$/{inb=0; next} inb{print > out}' "$f.vml"
           done
           for f in chk/*.lua; do luac5.4 -p "$f" || { echo "::error::Lua syntax error in $f"; exit 1; }; done
           lua5.4 -e 'io.write(loadfile("chk/no-stick-RootScript.lua")())' > chk/root.sh
           bash -n chk/root.sh
           bash -n install.sh
+          sh -n os/nostick-lib
           for r in recipes/*.recipe; do
             bash -n "$r" || { echo "::error::shell syntax error in $r"; exit 1; }
             grep -q '^# name:' "$r" && grep -q '^# tested:' "$r" && grep -q '^recipe_detect()' "$r" && grep -q '^recipe_install()' "$r" \
@@ -48,15 +49,15 @@ jobs:
           sudo apt-get install -y -qq libxcb-cursor0 libgl1 libegl1 libxkbcommon-x11-0
           mkdir rt
           curl -fsSL https://github.com/wallisoft/vml-releases/releases/latest/download/vml-linux-x86_64.tar.gz | tar xz -C rt
-          for f in no-stick download; do
+          for f in no-stick download settings; do
             QT_QPA_PLATFORM=offscreen ./rt/vml/vml parse "$f.vml" | grep -q "INSERT INTO ui_tree" \
               || { echo "::error::$f.vml did not parse in the released Visualised runtime"; exit 1; }
           done
-          echo "both forms parse in the released runtime"
+          echo "the forms parse in the released runtime"
       - name: Package
         run: |
           mkdir -p stage/no-stick
-          cp no-stick.vml download.vml no-stick.png LICENSE stage/no-stick/
+          cp no-stick.vml download.vml settings.vml no-stick.png LICENSE stage/no-stick/
           mkdir stage/no-stick/recipes
           cp recipes/*.recipe recipes/README.md stage/no-stick/recipes/
           echo "${{ steps.v.outputs.version }}" > stage/no-stick/VERSION
@@ -70,7 +71,7 @@ jobs:
             `curl -fsSL https://github.com/wallisoft/no-stick/releases/latest/download/install.sh | bash`
 
             Installs into your home folder and adds No-Stick to your app menu. It fetches the Visualised runtime first if you don't have it.
-            What boots today, and what doesn't yet: see RECIPES.md. Windows is not supported yet.
+            Help: https://no-stick.uk/help/ . What boots today, and what doesn't yet: see RECIPES.md. Windows 11 and the No-Stick OS are previews and are not in this release.
           files: |
             no-stick.tar.gz
             install.sh
