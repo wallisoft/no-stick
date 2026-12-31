@@ -163,7 +163,7 @@ OnClick=SetTimeout
 Parent=MenuButtons
 Content=Repair boot
 FontSize=13
-OnClick=RepairBoot
+OnClick=MenuRepair
 
 @StackPanel Buttons
 Parent=SideDock
@@ -545,9 +545,73 @@ echo ok]])
     return false
 end
 
+function ns_conf_read()
+    local t, f = {}, io.open(NS_DIR .. "/menu.conf", "r")
+    if f then for l in f:lines() do if l ~= "" then t[#t + 1] = l end end f:close() end
+    return t
+end
+-- drop every line that starts with prefix (or, with exact, equals it), then add the given lines
+function ns_conf_set(prefix, lines, exact)
+    local out = {}
+    for _, l in ipairs(ns_conf_read()) do
+        local hit = exact and (l == prefix) or (not exact and l:sub(1, #prefix) == prefix)
+        if not hit then out[#out + 1] = l end
+    end
+    for _, l in ipairs(lines or {}) do out[#out + 1] = l end
+    local f = io.open(NS_DIR .. "/menu.conf", "w")
+    if not f then return end
+    for _, l in ipairs(out) do f:write(l, "\n") end
+    f:close()
+end
 function ns_save_conf()
-    Vml("Shell", "printf 'default=%s\\ntimeout=%s\\n' '" .. (NS_DEFAULT or "") .. "' '" ..
-        (NS_TIMEOUT or 0) .. "' > '" .. NS_DIR .. "/menu.conf'")
+    ns_conf_set("default=", {})
+    ns_conf_set("timeout=", {"default=" .. (NS_DEFAULT or ""), "timeout=" .. (NS_TIMEOUT or 0)})
+end
+
+-- the No-Stick menu as the editor shows it on a Linux desktop: the library's entries (hidden ones included),
+-- the user's own actions, the built-in ones, in the user's order. The same shape nostick-lib gives inside the OS.
+function ns_desktop_menu()
+    local order, titles, hide, n = {}, {}, {}, 0
+    for _, l in ipairs(ns_conf_read()) do
+        local o = l:match("^order=(.+)$"); if o then n = n + 1; order[o] = n end
+        local id, t = l:match("^title=([^|]+)|(.+)$"); if id then titles[id] = t end
+        local h = l:match("^hide=(.+)$"); if h then hide[h] = true end
+    end
+    local items = {}
+    local function add(id, own, side, hidden, custom)
+        items[#items + 1] = {level = 0, id = id, title = titles[id] or own, flags = "", side = side, hidden = hidden,
+                             isdefault = (id == NS_DEFAULT), fixed = false, custom = custom, at = order[id] or (100000 + #items)}
+    end
+    local out = run("cd '" .. NS_DIR .. "' 2>/dev/null && for s in vhds/*.grub vhds/*.grub.off isos/*.grub isos/*.grub.off; do [ -f \"$s\" ] || continue; " ..
+                    "printf '%s|%s\\n' \"$(sed -n 's/^menuentry \"\\(.*\\)\" --id \"\\([^\"]*\\)\".*/\\2|\\1/p' \"$s\" | head -1)\" \"$s\"; done")
+    for line in (out .. "\n"):gmatch("([^\n]+)") do
+        local id, own, side = line:match("^([^|]+)|(.*)|([^|]+)$")
+        if id then add(id, own, NS_DIR .. "/" .. side, side:match("%.off$") ~= nil, false) end
+    end
+    out = run("cd '" .. NS_DIR .. "/actions' 2>/dev/null && for a in *.cfg; do [ -f \"$a\" ] || continue; " ..
+              "printf '%s|%s\\n' \"${a%.cfg}\" \"$(sed -n '1s/^# title: //p' \"$a\")\"; done")
+    for line in (out .. "\n"):gmatch("([^\n]+)") do
+        local nm, own = line:match("^([^|]+)|(.*)$")
+        if nm then add("act:" .. nm, (own ~= "" and own or nm), nil, hide["act:" .. nm] == true, true) end
+    end
+    add("act:restart", "Restart", nil, hide["act:restart"] == true, false)
+    add("act:poweroff", "Power off", nil, hide["act:poweroff"] == true, false)
+    if run("test -d /sys/firmware/efi && echo yes") == "yes" then add("act:firmware", "Firmware settings", nil, hide["act:firmware"] == true, false) end
+    table.sort(items, function(a, b) return a.at < b.at end)
+    items[#items + 1] = {level = 0, id = "", title = "<- Back to main menu", flags = "", hidden = false, isdefault = false, fixed = true, custom = false}
+    return items
+end
+-- swap a line with its neighbour and remember the whole order
+function ns_desktop_move(m, d)
+    local ids, p = {}, nil
+    for _, x in ipairs(NS_MENU) do if not x.fixed then ids[#ids + 1] = x.id; if x.id == m.id then p = #ids end end end
+    local q = p and (p + d)
+    if not q or q < 1 or q > #ids then return end
+    ids[p], ids[q] = ids[q], ids[p]
+    local l = {}
+    for _, i in ipairs(ids) do l[#l + 1] = "order=" .. i end
+    ns_conf_set("order=", l)
+    ns_job{title = "Updating the boot menu", name = m.title}
 end
 
 -- start a boot-menu job. mode: "menu" (just rewrite the menu), "prepare" (a VHD), "iso" (a live entry),
@@ -798,6 +862,7 @@ do
                 fixed = (id == "" or flags:find("submenu") ~= nil), custom = flags:find("custom") ~= nil}
         end
     end
+    if not NS_OS then NS_MENU = ns_desktop_menu() end
     if NS_MSELID then
         NS_MSEL = nil
         for i, m in ipairs(NS_MENU) do if m.id == NS_MSELID and m.id ~= "" then NS_MSEL = i end end
@@ -815,16 +880,16 @@ do
         text(tx, row, label, 17, colour, nil, nil)
     end
     if #NS_MENU == 0 then
-        text("mtx0", "menuRows", NS_OS and "The boot menu is empty." or "The boot menu editor works inside the No-Stick OS for now.", 14, "#9FB0C3", nil, "60,8,10,8")
+        text("mtx0", "menuRows", "The boot menu is empty.", 14, "#9FB0C3", nil, "60,8,10,8")
     end
     local m = NS_MSEL and NS_MENU[NS_MSEL]
-    local can = (NS_OS and m and not m.fixed) and "true" or "false"
+    local can = (m and not m.fixed) and "true" or "false"
     for _, b in ipairs({"btnMUp", "btnMDown", "btnMRename", "btnMHide", "btnMDefault"}) do Vml("SetProperty", b, "IsEnabled", can) end
     Vml("SetProperty", "btnMTimeout", "Content", (NS_TIMEOUT and NS_TIMEOUT > 0) and ("Auto-boot: " .. NS_TIMEOUT .. "s") or "Auto-boot: off")
-    Vml("SetProperty", "btnMRemove", "IsEnabled", (NS_OS and m and m.custom) and "true" or "false")
-    Vml("SetProperty", "btnMAdd", "IsEnabled", NS_OS and "true" or "false")
-    Vml("SetProperty", "btnMTimeout", "IsEnabled", NS_OS and "true" or "false")
-    Vml("SetProperty", "btnMRepair", "IsEnabled", NS_OS and "true" or "false")
+    Vml("SetProperty", "btnMRemove", "IsEnabled", (m and m.custom) and "true" or "false")
+    Vml("SetProperty", "btnMAdd", "IsEnabled", "true")
+    Vml("SetProperty", "btnMTimeout", "IsEnabled", "true")
+    Vml("SetProperty", "btnMRepair", "IsEnabled", "true")
 end
 if not NS_SEL or NS_SEL >= #LIBRARY then NS_SEL = -1 end
 Vml("SetStatusText", #LIBRARY .. " item(s)     orange = in the boot menu     green = the default     right-click a row for more")
@@ -1639,17 +1704,39 @@ do_unhook() {
 do_menu() {
     DIR="$1"
     OUT=/boot/no-stick/grub.cfg
+    CONF="$DIR/menu.conf"
     mkdir -p /boot/no-stick
     DEF=""; TMO=""
-    if [ -f "$DIR/menu.conf" ]; then
-        DEF=$(sed -n 's/^default=//p' "$DIR/menu.conf" | head -1 | tr -cd 'A-Za-z0-9._-')
-        TMO=$(sed -n 's/^timeout=//p' "$DIR/menu.conf" | head -1 | tr -cd '0-9')
+    if [ -f "$CONF" ]; then
+        DEF=$(sed -n 's/^default=//p' "$CONF" | head -1 | tr -cd 'A-Za-z0-9._:-')
+        TMO=$(sed -n 's/^timeout=//p' "$CONF" | head -1 | tr -cd '0-9')
     fi
     # the timer only runs when there is a default to boot; otherwise the menu waits
     if [ -z "$DEF" ] || [ -z "$TMO" ] || [ "$TMO" -le 0 ]; then TMO=-1; fi
+    hid() { [ -f "$CONF" ] && grep -qxF "hide=$1" "$CONF"; }
+    # every line of the menu as  ID|KIND|WHERE : the library's entries, the user's own actions, then the built-in ones
+    LIST=$(mktemp)
+    for s in "$DIR"/vhds/*.grub "$DIR"/isos/*.grub; do
+        [ -f "$s" ] || continue
+        [ -f "${s%.grub}.img" ] || [ -f "${s%.grub}" ] || continue
+        id=$(sed -n 's/^menuentry ".*" --id "\([^"]*\)".*/\1/p' "$s" | head -1)
+        echo "${id:-$(basename "$s")}|file|$s" >> "$LIST"
+    done
+    for a in "$DIR"/actions/*.cfg; do
+        [ -f "$a" ] || continue
+        n=$(basename "$a" .cfg | tr -cd 'a-z0-9-'); [ -n "$n" ] || continue
+        hid "act:$n" || echo "act:$n|action|$a" >> "$LIST"
+    done
+    hid act:restart  || echo "act:restart|builtin|reboot" >> "$LIST"
+    hid act:poweroff || echo "act:poweroff|builtin|halt" >> "$LIST"
+    if [ -d /sys/firmware/efi ]; then hid act:firmware || echo "act:firmware|builtin|fwsetup" >> "$LIST"; fi
+    # the user's order first (order= lines in menu.conf), anything not mentioned after it, as found
+    SORTED=$(mktemp)
+    awk -F'|' -v conf="$CONF" 'BEGIN { n = 0; while ((getline l < conf) > 0) if (l ~ /^order=/) ord[substr(l, 7)] = ++n }
+        { k = ($1 in ord) ? ord[$1] : 100000 + NR; print k "|" $0 }' "$LIST" | sort -t'|' -k1,1n | cut -d'|' -f2- > "$SORTED"
     {
-        echo "# No-Stick menu - generated from the .grub files in $DIR/vhds and $DIR/isos"
-        echo "# Do not edit: it is rewritten whenever the library or its boot-menu ticks change."
+        echo "# No-Stick menu - generated from the .grub files in $DIR/vhds and $DIR/isos, and $DIR/menu.conf"
+        echo "# Do not edit: it is rewritten whenever the library or the boot menu editor changes something."
         if [ -n "$DEF" ]; then echo "set default=\"$DEF\""; else echo "set default=0"; fi
         echo "set timeout=$TMO"
         echo '# "Boot at restart": boot one chosen entry by itself, once'
@@ -1660,18 +1747,38 @@ do_menu() {
         echo '    save_env nostick_once'
         echo 'fi'
         echo
-        for s in "$DIR"/vhds/*.grub "$DIR"/isos/*.grub; do
-            [ -f "$s" ] || continue
-            [ -f "${s%.grub}.img" ] || [ -f "${s%.grub}" ] || continue
-            cat "$s"
+        while IFS='|' read -r id kind where; do
+            T=""
+            [ -f "$CONF" ] && T=$(awk -v k="title=$id|" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }' "$CONF" | tr -d '"\\$`')
+            case "$kind" in
+            file)
+                if [ -n "$T" ]; then
+                    awk -v t="$T" 'BEGIN { gsub(/&/, "\\\\&", t) } !done && /^menuentry "/ { sub(/^menuentry ".*" --id/, "menuentry \"" t "\" --id"); done = 1 } { print }' "$where"
+                else cat "$where"; fi ;;
+            action)
+                [ -n "$T" ] || T=$(sed -n '1s/^# title: //p' "$where" | tr -d '"\\$`')
+                echo "menuentry \"${T:-$id}\" --id \"$id\" {"; sed 1d "$where" | sed 's/^/    /'; echo "}" ;;
+            builtin)
+                case "$where" in reboot) B="Restart" ;; halt) B="Power off" ;; *) B="Firmware settings" ;; esac
+                echo "menuentry \"${T:-$B}\" --id \"$id\" {"; echo "    $where"; echo "}" ;;
+            esac
             echo
-        done
+        done < "$SORTED"
         echo 'menuentry "<- Back to main menu" {'
         echo '    configfile $prefix/grub.cfg'
         echo '}'
-    } > "$OUT"
+    } > "$OUT.new"
+    rm -f "$LIST" "$SORTED"
+    # never replace a menu that works with one the boot loader cannot read
+    if command -v grub-script-check >/dev/null 2>&1 && ! grub-script-check "$OUT.new" 2>&1; then
+        rm -f "$OUT.new"
+        echo "The new No-Stick menu did not pass the boot loader's own check, so the old one has been kept."
+        exit 4
+    fi
+    [ -f "$OUT" ] && cp -p "$OUT" "$OUT.previous"
+    mv -f "$OUT.new" "$OUT"
     N=$(grep -c '^menuentry' "$OUT")
-    echo "No-Stick menu written: $((N - 1)) entr$( [ "$N" -eq 2 ] && echo y || echo ies )."
+    echo "No-Stick menu written: $((N - 1)) line$( [ "$N" -eq 2 ] || echo s )."
     ensure_main_entry
 }
 
@@ -1936,6 +2043,7 @@ Interpreter=lua
 <<LUA
 -- the button column follows the tab: the library's buttons, the menu editor's, or the partitions'
 local tab = tonumber(Vml("GetProperty", "libTabs", "SelectedIndex")) or 0
+Vml("SetProperty", "LibLabel", "Text", (tab == 1) and "System partitions" or ((tab == 2) and "No-Stick boot menu" or "Your library"))
 Vml("SetProperty", "Buttons", "IsVisible", tab == 0 and "true" or "false")
 Vml("SetProperty", "btnDelete", "IsVisible", tab == 0 and "true" or "false")
 Vml("SetProperty", "PartButtons", "IsVisible", tab == 1 and "true" or "false")
@@ -1998,7 +2106,8 @@ LUA
 Interpreter=lua
 <<LUA
 local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
-if not NS_OS or not m or m.fixed then return end
+if not m or m.fixed then return end
+if not NS_OS then return ns_desktop_move(m, -1) end
 Vml("Shell", "nostick-lib move '" .. m.id .. "' up >/dev/null; nostick-lib write")
 Vml("RunScript", "Load")
 LUA
@@ -2007,7 +2116,8 @@ LUA
 Interpreter=lua
 <<LUA
 local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
-if not NS_OS or not m or m.fixed then return end
+if not m or m.fixed then return end
+if not NS_OS then return ns_desktop_move(m, 1) end
 Vml("Shell", "nostick-lib move '" .. m.id .. "' down >/dev/null; nostick-lib write")
 Vml("RunScript", "Load")
 LUA
@@ -2016,10 +2126,14 @@ LUA
 Interpreter=lua
 <<LUA
 local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
-if not NS_OS or not m or m.fixed then return end
+if not m or m.fixed then return end
 local t = Vml("PromptDialog", "Rename", "The name to show in the boot menu (leave empty to go back to its own name):", m.title)
 if t == nil then return end
 t = t:gsub("['\"|\\$`]", "")
+if not NS_OS then
+    ns_conf_set("title=" .. m.id .. "|", (t ~= "") and {"title=" .. m.id .. "|" .. t} or {})
+    return ns_job{title = "Updating the boot menu", name = m.title}
+end
 Vml("Shell", "nostick-lib rename '" .. m.id .. "' '" .. t .. "' >/dev/null; nostick-lib write")
 Vml("RunScript", "Load")
 LUA
@@ -2028,7 +2142,17 @@ LUA
 Interpreter=lua
 <<LUA
 local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
-if not NS_OS or not m or m.fixed then return end
+if not m or m.fixed then return end
+if not NS_OS then
+    if m.id == NS_DEFAULT and not m.hidden then NS_DEFAULT = ""; ns_save_conf() end
+    if m.side then                       -- a library entry: its entry file is switched off or back on
+        local on = m.side:gsub("%.off$", "")
+        return ns_job{title = (m.hidden and "Showing " or "Hiding ") .. m.title, name = m.title,
+                      pre = m.hidden and ("mv -f '" .. m.side .. "' '" .. on .. "'") or ("mv -f '" .. m.side .. "' '" .. m.side .. ".off'")}
+    end
+    ns_conf_set("hide=" .. m.id, m.hidden and {} or {"hide=" .. m.id}, true)
+    return ns_job{title = "Updating the boot menu", name = m.title}
+end
 Vml("Shell", "nostick-lib " .. (m.hidden and "show" or "hide") .. " '" .. m.id .. "' >/dev/null; nostick-lib write")
 Vml("RunScript", "Load")
 LUA
@@ -2037,10 +2161,23 @@ LUA
 Interpreter=lua
 <<LUA
 local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
-if not NS_OS or not m or m.fixed then return end
+if not m or m.fixed then return end
 if m.hidden then return Vml("InfoDialog", "A hidden line can't start by default. Show it first.", "Start by default") end
+if not NS_OS then
+    NS_DEFAULT = m.isdefault and "" or m.id
+    ns_save_conf()
+    return ns_job{title = "Updating the boot menu", name = m.title}
+end
 Vml("Shell", "nostick-lib default '" .. (m.isdefault and "" or m.id) .. "' >/dev/null; nostick-lib write")
 Vml("RunScript", "Load")
+LUA
+
+@Script MenuRepair
+Interpreter=lua
+<<LUA
+-- rebuild the No-Stick menu from what is there
+if NS_OS then return Vml("RunScript", "RepairBoot") end
+ns_job{title = "Rebuilding the boot menu", name = "the boot menu"}
 LUA
 
 @Script Configure
@@ -2052,12 +2189,27 @@ LUA
 @Script MenuAddAction
 Interpreter=lua
 <<LUA
-if not NS_OS then return end
 local t = Vml("PromptDialog", "Add an action", "Name to show in the boot menu:", "")
 if not t or t == "" then return end
 local c = Vml("PromptDialog", "Add an action", "What it does, as a boot menu command.\nExamples:   reboot     halt     fwsetup     chainloader /EFI/BOOT/BOOTX64.EFI", "")
 if not c or c == "" then return end
 t = t:gsub("['\"|\\$`]", ""); c = c:gsub("'", "")
+if not NS_OS then
+    local n = t:lower():gsub("[^a-z0-9]+", "-"):gsub("^%-", ""):gsub("%-$", "")
+    if n == "" then n = "action" end
+    Vml("Shell", "mkdir -p '" .. NS_DIR .. "/actions'")
+    local path = NS_DIR .. "/actions/" .. n .. ".cfg"
+    local f = io.open(path, "w")
+    if not f then return Vml("InfoDialog", "Couldn't write the action.", "Add an action") end
+    f:write("# title: ", t, "\n", c, "\n"); f:close()
+    local bad = Vml("Shell", "command -v grub-script-check >/dev/null 2>&1 || exit 0; T=$(mktemp); { echo 'menuentry \"x\" {'; sed 1d '" .. path ..
+                    "'; echo '}'; } > $T; grub-script-check $T >/dev/null 2>&1 || echo bad; rm -f $T")
+    if (bad or ""):match("bad") then
+        os.remove(path)
+        return Vml("InfoDialog", "The boot menu would not understand that command, so nothing was added.", "Add an action")
+    end
+    return ns_job{title = "Adding '" .. t .. "' to the boot menu", name = t}
+end
 local out = Vml("Shell", "nostick-lib action add '" .. t .. "' '" .. c .. "' 2>&1")
 if not (out or ""):match("^Added") then return Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Add an action") end
 Vml("Shell", "nostick-lib write")
@@ -2068,8 +2220,12 @@ LUA
 Interpreter=lua
 <<LUA
 local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
-if not NS_OS or not m or not m.custom then return end
+if not m or not m.custom then return end
 if Vml("ConfirmDialog", "Remove the action '" .. m.title .. "' from this PC?", "Remove action") ~= "true" then return end
+if not NS_OS then
+    os.remove(NS_DIR .. "/actions/" .. m.id:gsub("^act:", "") .. ".cfg")
+    return ns_job{title = "Updating the boot menu", name = m.title}
+end
 Vml("Shell", "nostick-lib action remove '" .. m.id .. "' >/dev/null; nostick-lib write")
 Vml("RunScript", "Load")
 LUA
