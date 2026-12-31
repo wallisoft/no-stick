@@ -67,6 +67,37 @@ Margin=0,10,0,0
 OnClick=DeleteItem
 FontSize=13
 
+@StackPanel PartButtons
+Parent=SideDock
+DockPanel.Dock=Top
+Spacing=5
+IsVisible=false
+
+@TextBlock PartLabel
+Parent=PartButtons
+Text=PARTITIONS
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+
+@Button btnPInfo
+Parent=PartButtons
+Content=Details
+FontSize=13
+OnClick=PartInfo
+
+@Button btnPCheck
+Parent=PartButtons
+Content=Check (read-only)
+FontSize=13
+OnClick=PartCheck
+
+@Button btnPShrink
+Parent=PartButtons
+Content=Make room...
+FontSize=13
+OnClick=PartShrink
+
 @StackPanel MenuButtons
 Parent=SideDock
 DockPanel.Dock=Top
@@ -285,8 +316,10 @@ Parent=StatusWrap
 Parent=StatusDock
 DockPanel.Dock=Right
 Content=⚙
-Width=40
-FontSize=16
+Width=44
+Height=34
+Padding=0
+FontSize=24
 ToolTip=Settings
 OnClick=Configure
 
@@ -350,6 +383,24 @@ Header=Library
 @TabPage pMenu
 Parent=libTabs
 Header=Boot menu
+
+@TabPage pParts
+Parent=libTabs
+Header=Partitions
+
+@ScrollViewer partScroll
+Parent=pParts
+Canvas.Left=0
+Canvas.Top=0
+Width=1046
+Height=516
+Anchor=Top,Bottom,Left,Right
+Background=White
+HorizontalScrollBarVisibility=Disabled
+
+@StackPanel partRows
+Parent=partScroll
+Background=White
 
 @ScrollViewer menuScroll
 Parent=pMenu
@@ -618,15 +669,6 @@ if NS_OS then
                 detail = ready and ("on " .. dev) or state}
         end
     end
-    -- the PC's partitions, so the whole machine is in view
-    local parts = run([[lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"$4"|"$5}']])
-    for line in (parts .. "\n"):gmatch("([^\n]+)") do
-        local n, size, fs, label = line:match("^([^|]*)|([^|]*)|([^|]*)|(.*)$")
-        if n then
-            LIBRARY[#LIBRARY + 1] = {kind = "PART", name = n, file = "/dev/" .. n, side = "", id = "", inmenu = false, prepared = false, part = true,
-                detail = size .. "  " .. (fs ~= "" and fs or "no filesystem") .. (label ~= "" and ("  " .. label) or "")}
-        end
-    end
 else
 -- VHDs: every .img in the vhds folder
 local imgs = run("ls -1 '" .. NS_VHDS .. "'/*.img 2>/dev/null")
@@ -717,6 +759,31 @@ if #LIBRARY == 0 then
     Vml("SetProperty", "tx0", "Foreground", "#6B7280")
     Vml("SetProperty", "tx0", "Text", "Nothing yet - download a distro or add an ISO to begin.")
 end
+-- the Partitions tab: every partition on the PC, and what is on it
+Vml("ClearChildren", "partRows")
+NS_PARTS = {}
+do
+    local out = NS_OS and run("nostick-lib parts 2>/dev/null")
+        or run([[lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"($4==""?"none":$4)"|"$5"|"}']])
+    for line in (out .. "\n"):gmatch("([^\n]+)") do
+        local n, size, fs, label, what = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.*)$")
+        if n then NS_PARTS[#NS_PARTS + 1] = {name = n, size = size, fs = fs, label = label, what = what} end
+    end
+    for i, pt in ipairs(NS_PARTS) do
+        local row, tx = "prow" .. i, "ptx" .. i
+        Vml("CreateControl", "Border", row, "partRows")
+        Vml("SetProperty", row, "Padding", "8,5,8,5")
+        Vml("SetProperty", row, "Background", (NS_PSEL == i) and "#DBEAFE" or "#FFFFFF")
+        Vml("SetEvent", row, "OnPointerPressed", "PartRowPressed")
+        Vml("CreateControl", "TextBlock", tx, row)
+        Vml("SetProperty", tx, "FontFamily", "monospace")
+        Vml("SetProperty", tx, "FontSize", "14")
+        Vml("SetProperty", tx, "Text", string.format("%-12s %8s  %-6s %-14s %s", pt.name, pt.size, pt.fs, pt.label, pt.what))
+    end
+    local can = (NS_PSEL and NS_PARTS[NS_PSEL]) and "true" or "false"
+    for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", can) end
+end
+
 -- the Boot menu tab: the menu as it will appear, in the boot menu's own colours. Click a line to choose it.
 Vml("ClearChildren", "menuRows")
 NS_MENU = {}
@@ -1876,11 +1943,55 @@ LUA
 @Script TabPicked
 Interpreter=lua
 <<LUA
--- the button column follows the tab: the library's buttons, or the menu editor's
-local onmenu = (tonumber(Vml("GetProperty", "libTabs", "SelectedIndex")) or 0) == 1
-Vml("SetProperty", "Buttons", "IsVisible", onmenu and "false" or "true")
-Vml("SetProperty", "btnDelete", "IsVisible", onmenu and "false" or "true")
-Vml("SetProperty", "MenuButtons", "IsVisible", onmenu and "true" or "false")
+-- the button column follows the tab: the library's buttons, the menu editor's, or the partitions'
+local tab = tonumber(Vml("GetProperty", "libTabs", "SelectedIndex")) or 0
+Vml("SetProperty", "Buttons", "IsVisible", tab == 0 and "true" or "false")
+Vml("SetProperty", "btnDelete", "IsVisible", tab == 0 and "true" or "false")
+Vml("SetProperty", "MenuButtons", "IsVisible", tab == 1 and "true" or "false")
+Vml("SetProperty", "PartButtons", "IsVisible", tab == 2 and "true" or "false")
+LUA
+
+@Script PartRowPressed
+Interpreter=lua
+<<LUA
+local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
+if not n or not NS_PARTS or not NS_PARTS[n] then return end
+NS_PSEL = n
+for i = 1, #NS_PARTS do Vml("SetProperty", "prow" .. i, "Background", (i == n) and "#DBEAFE" or "#FFFFFF") end
+for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", "true") end
+Vml("SetStatusText", "/dev/" .. NS_PARTS[n].name .. "     " .. NS_PARTS[n].size .. "     " .. NS_PARTS[n].what)
+LUA
+
+@Script PartInfo
+Interpreter=lua
+<<LUA
+local pt = NS_PSEL and NS_PARTS and NS_PARTS[NS_PSEL]
+if not pt then return end
+local out = Vml("Shell", "lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID,PARTTYPENAME /dev/" .. pt.name .. " 2>&1 | head -4")
+Vml("InfoDialog", "/dev/" .. pt.name .. "\n\n" .. (out or "") .. "\n" .. (pt.what ~= "" and ("On it: " .. pt.what) or ""), "Partition details")
+LUA
+
+@Script PartCheck
+Interpreter=lua
+<<LUA
+local pt = NS_PSEL and NS_PARTS and NS_PARTS[NS_PSEL]
+if not pt then return end
+if not NS_OS then return Vml("InfoDialog", "Checking partitions is done from the No-Stick OS, where none of them is in use.", "Check") end
+local cmd
+if pt.fs == "ext4" or pt.fs == "ext3" or pt.fs == "ext2" then cmd = "e2fsck -fn /dev/" .. pt.name
+elseif pt.fs == "vfat" then cmd = "fsck.vfat -n /dev/" .. pt.name
+elseif pt.fs == "ntfs" then return Vml("InfoDialog", "A Windows partition is checked from Windows (chkdsk), not from here.", "Check")
+else return Vml("InfoDialog", "There is no check for this kind of partition here.", "Check") end
+Vml("SetStatusText", "Checking /dev/" .. pt.name .. " (changes nothing)...")
+local out = Vml("Shell", cmd .. " 2>&1 | tail -12")
+Vml("SetStatusText", "Checked /dev/" .. pt.name)
+Vml("InfoDialog", (out and out ~= "") and out or "The check gave no report.", "Check /dev/" .. pt.name .. " (nothing was changed)")
+LUA
+
+@Script PartShrink
+Interpreter=lua
+<<LUA
+Vml("InfoDialog", "Not built yet.\n\nLinux partitions will be resized from here. A Windows partition is only ever shrunk from inside Windows.", "Make room")
 LUA
 
 @Script MenuRowPressed

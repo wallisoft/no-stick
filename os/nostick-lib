@@ -4,6 +4,7 @@
 #   nostick-lib menu            print the boot menu that scan + menu.conf give
 #   nostick-lib write           back up the menu on the boot partition, then write the new one
 #   nostick-lib hide ID | show ID | default [ID] | timeout SECONDS     the menu editor's choices (menu.conf)
+#   nostick-lib parts           every partition: NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT
 #   nostick-lib lines           the menu as the editor shows it (LEVEL|ID|TITLE|FLAGS)
 #   nostick-lib rename ID [TITLE] | move ID up|down      rename a line, or move it within its part of the menu
 #   nostick-lib action add TITLE COMMANDS | action remove ID      your own actions in the menu (Restart, Power off
@@ -125,6 +126,26 @@ ordered() {   # scan lines in, the same lines out with the user's titles and in 
             if (l ~ /^order=/) { n++; ord[substr(l,7)] = n }
             else if (l ~ /^title=/) { x = substr(l,7); i = index(x,"|"); if (i) t[substr(x,1,i-1)] = substr(x,i+1) } } }
         { if ($2 in t) $3 = t[$2]; r = ($2 in ord) ? ord[$2] : 100000 + NR; print r "\t" $0 }' | sort -n -s -k1,1 | cut -f2-
+}
+
+parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT   (a read-only look)
+    lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"$4"|"$5}' | while IFS='|' read n size fs label; do
+        what=""
+        case "$fs" in ntfs) o="-t ntfs3 -o ro" ;; ext4) o="-t ext4 -o ro,noload" ;; vfat) o="-t vfat -o ro" ;; *) o="" ;; esac
+        if [ -n "$o" ]; then
+            m=$M/part; mkdir -p $m
+            if mount $o /dev/$n $m 2>/dev/null; then
+                [ -d $m/EFI ] && what="Boot partition"
+                [ -d $m/Windows/System32 ] && what="Windows"
+                [ -f $m/etc/os-release ] && what=$(. $m/etc/os-release; echo "$PRETTY_NAME")
+                [ -d $m/NoStick ] && what="${what:+$what, }No-Stick library"
+                umount $m 2>/dev/null || umount -l $m
+            fi
+        fi
+        [ -z "$fs" ] && what="no filesystem"
+        [ "$fs" = swap ] && what="Linux swap"
+        echo "$n|$size|${fs:-none}|$label|$what"
+    done
 }
 
 conf() { [ -f "$CONF" ] && sed -n "s/^$1=//p" "$CONF" | tr -d '\r'; }
@@ -314,6 +335,7 @@ case "$1" in
     scan) loadconf; scan | ordered ;;
     menu) menu ;;
     lines) lines ;;
+    parts) parts ;;
     rename) setconf title "$2" "$3" ;;
     move) domove "$2" "$3" ;;
     action) action "$2" "$3" "$4" ;;

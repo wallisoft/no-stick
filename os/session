@@ -1,5 +1,5 @@
 #!/bin/sh
-# No-Stick OS session: wake the screen, then start the page sized to it. No window manager (it fought the app's dialogs).
+# No-Stick OS session: wake the screen, start a small window manager, then the No-Stick app.
 xset s off -dpms 2>/dev/null
 # The AMD driver can leave the screen dark after taking over from the firmware; switching each output off and on brings it back.
 for o in $(xrandr 2>/dev/null | awk '/ connected/{print $1}'); do xrandr --output "$o" --off; done
@@ -13,8 +13,6 @@ sleep 1
 S=$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}'); W=${S%x*}; H=${S#*x}
 [ -n "$W" ] || { W=1280; H=834; }
 H=$((H-34))    # the runtime adds a 34-pixel strip of its own above the page
-# the app is 1360 wide (fits the smallest likely screen); with no window manager, centre it ourselves
-AW=1360; AH=764
-X=$(( (W - AW) / 2 )); [ $X -lt 0 ] && X=0
-Y=$(( (H + 34 - AH) / 2 )); [ $Y -lt 0 ] && Y=0
-exec /opt/vml/vml /root/.vml/apps/no-stick/no-stick.vml -qwindowgeometry +$X+$Y
+# an ordinary small window manager: windows take the keyboard, can be closed, and open centred
+openbox --config-file /opt/nostick-admin/openbox.xml &
+exec /opt/vml/vml /root/.vml/apps/no-stick/no-stick.vml
