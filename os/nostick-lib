@@ -4,6 +4,7 @@
 #   nostick-lib menu            print the boot menu that scan + menu.conf give
 #   nostick-lib write           back up the menu on the boot partition, then write the new one
 #   nostick-lib hide ID | show ID | default [ID] | timeout SECONDS     the menu editor's choices (menu.conf)
+#   nostick-lib next [ID]       start ID once at the next restart (no ID = cancel)
 # Drives are opened read-only. Only `write` changes anything, and only \EFI\NoStick\nostick.cfg.
 # KIND: win (a Windows with its own folder on the boot partition), efi (an installed system's loader),
 #       iso, img (Linux disk file), vhdx (Windows disk file).
@@ -116,7 +117,12 @@ entry() {   # one menu line for an item; $1 = indent
     esac
 }
 
-group() {   # $1 = scan file, $2 = awk test on the fields, $3 = submenu title (empty = top level)
+# where an item sits in the menu, as GRUB wants it for "default": ID at the top level, SUBMENU>ID inside a submenu
+menupath() {   # $1 = scan file, $2 = ID
+    awk -F'|' -v id="$2" '$2==id { if ($1=="win" && $7!="") print "sub:winvhd>" id; else if ($1=="img") print "sub:img>" id; else if ($1=="iso" && $7!="nostick") print "sub:iso>" id; else print id }' "$1" | head -1
+}
+
+group() {   # $1 = scan file, $2 = awk test on the fields, $3 = submenu title (empty = top level), $4 = submenu id
     L=$(awk -F'|' "$2" "$1")
     [ -n "$L" ] || return 0
     body=""; ind=""; [ -n "$3" ] && ind="  "
@@ -126,19 +132,31 @@ group() {   # $1 = scan file, $2 = awk test on the fields, $3 = submenu title (e
         entry "$ind"
     done)
     [ -n "$body" ] || return 0
-    if [ -n "$3" ]; then printf 'submenu "%s  >" {\n%s\n}\n' "$3" "$body"; else printf '%s\n' "$body"; fi
+    if [ -n "$3" ]; then printf 'submenu "%s  >" --id "%s" {\n%s\n}\n' "$3" "$4" "$body"; else printf '%s\n' "$body"; fi
 }
 
 menu() {
     S=$M/scan.txt; scan > $S
     CONF=""; E=$(esp_dev) && { mount -t vfat -o ro /dev/$E $M/esp; cp $M/esp/EFI/NoStick/menu.conf $M/menu.conf 2>/dev/null && CONF=$M/menu.conf; umount $M/esp; }
     t=$(conf timeout | head -1); d=$(conf default | head -1)
+    [ -n "$d" ] && d=$(menupath $S "$d")
     cat <<HEAD
 # No-Stick menu. Written by nostick-lib from what is on this PC; edit menu.conf beside it, not this file.
 set timeout=${t:-8}
 set default="${d:-0}"
 set menu_color_normal=white/black
 set menu_color_highlight=black/light-gray
+# "start this at the next restart": a one-time choice left by the app, used once and then cleared
+insmod loadenv
+if search --no-floppy --file --set=nsenv /EFI/NoStick/grubenv; then
+  load_env -f (\$nsenv)/EFI/NoStick/grubenv
+  if [ -n "\$next_entry" ]; then
+    set default="\$next_entry"
+    set timeout=0
+    set next_entry=
+    save_env -f (\$nsenv)/EFI/NoStick/grubenv next_entry
+  fi
+fi
 if search --no-floppy --file --set=ns /EFI/NoStick/theme/theme.txt; then
   insmod efi_gop
   insmod gfxterm
@@ -169,9 +187,9 @@ insmod iso9660
 HEAD
     group $S '$1=="win" && $7==""' ""
     group $S '$1=="efi"' ""
-    group $S '$1=="win" && $7!=""' "Windows virtual disks"
-    group $S '$1=="img"' "Linux virtual disks"
-    group $S '$1=="iso" && $7!="nostick"' "ISOs"
+    group $S '$1=="win" && $7!=""' "Windows virtual disks" "sub:winvhd"
+    group $S '$1=="img"' "Linux virtual disks" "sub:img"
+    group $S '$1=="iso" && $7!="nostick"' "ISOs" "sub:iso"
     group $S '$1=="iso" && $7=="nostick"' "" | sed 's/^menuentry "[^"]*"/menuentry "No-Stick admin"/'
     printf 'menuentry "Restart" { reboot }\nmenuentry "Power off" { halt }\n'
 }
@@ -188,11 +206,31 @@ setconf() {   # $1 = hide|show|default|timeout, $2 = value
     sync; cat $f; umount $M/esp
 }
 
+envblock() {   # $1 = file, $2 = next_entry value (empty = none): a 1024-byte GRUB environment block
+    { printf '# GRUB Environment Block\n'; [ -n "$2" ] && printf 'next_entry=%s\n' "$2"; } > $M/env.tmp
+    n=$(wc -c < $M/env.tmp); pad=$((1024 - n))
+    { cat $M/env.tmp; head -c $pad /dev/zero | tr '\0' '#'; } > "$1"
+}
+
+setnext() {   # $1 = ID to start once at the next restart (empty = cancel)
+    E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
+    path=""
+    if [ -n "$1" ]; then
+        scan > $M/scan.txt; path=$(menupath $M/scan.txt "$1")
+        [ -n "$path" ] || { echo "That item was not found."; exit 1; }
+    fi
+    mount -t vfat -o rw /dev/$E $M/esp
+    grep -q 'next_entry' $M/esp/EFI/NoStick/nostick.cfg || { umount $M/esp; echo "The boot menu on this PC is an older one. Use Repair boot first."; exit 1; }
+    envblock $M/esp/EFI/NoStick/grubenv "$path"; sync; umount $M/esp
+    [ -n "$path" ] && echo "At the next restart this PC starts: $path" || echo "One-time choice cancelled."
+}
+
 case "$1" in
     scan) scan ;;
     menu) menu ;;
     conf) E=$(esp_dev) && { mount -t vfat -o ro /dev/$E $M/esp; cat $M/esp/EFI/NoStick/menu.conf 2>/dev/null; umount $M/esp; } ;;
     hide|show|default|timeout) setconf "$1" "$2" ;;
+    next) setnext "$2" ;;
     write)
         E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
         menu > $M/new.cfg
@@ -200,6 +238,7 @@ case "$1" in
         mount -t vfat -o rw /dev/$E $M/esp
         cp $M/esp/EFI/NoStick/nostick.cfg "$M/esp/EFI/NoStick/nostick.cfg.before-$(date +%Y%m%d-%H%M%S)"
         ls -1t $M/esp/EFI/NoStick/nostick.cfg.before-* 2>/dev/null | tail -n +6 | while read o; do rm -f "$o"; done   # keep the last five
+        [ -f $M/esp/EFI/NoStick/grubenv ] || envblock $M/esp/EFI/NoStick/grubenv ""
         cp $M/new.cfg $M/esp/EFI/NoStick/nostick.cfg; sync; umount $M/esp
         echo "Menu written ($(grep -c 'menuentry' $M/new.cfg) lines). The previous one is kept beside it." ;;
     *) echo "usage: nostick-lib scan | menu | write | conf | hide ID | show ID | default [ID] | timeout SECONDS"; exit 2 ;;

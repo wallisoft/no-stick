@@ -656,9 +656,12 @@ for i = 1, #(LIBRARY or {}) do
 end
 if NS_OS then
     for _, b in ipairs({"btnDownload", "btnAddIso", "btnNewVhd", "btnTryLive", "btnInstallVhd", "btnInstallPart",
-                        "btnBootNow", "btnBootRestart", "btnBackup", "btnRestore", "btnDelete"}) do
+                        "btnBackup", "btnRestore", "btnDelete"}) do
         Vml("SetProperty", b, "IsEnabled", "false")
     end
+    local can = (item and item.prepared) and "true" or "false"     -- anything that is ready can be started, whatever kind it is
+    Vml("SetProperty", "btnBootNow", "IsEnabled", can)
+    Vml("SetProperty", "btnBootRestart", "IsEnabled", can)
     Vml("SetProperty", "btnRepair", "IsEnabled", "true")
     if item then Vml("SetStatusText", item.kind .. ":  " .. item.name .. "     " .. item.file) end
     return
@@ -962,7 +965,16 @@ LUA
 @Script BootNow
 Interpreter=lua
 <<LUA
-if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
+if NS_OS then
+    local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
+    if not item or item.part then return end
+    if not item.prepared then return Vml("InfoDialog", item.name .. " can't be started yet: " .. item.detail .. ".", "No-Stick") end
+    if Vml("ConfirmDialog", "Restart this PC now and start " .. item.name .. "?", "Boot now") ~= "true" then return end
+    local out = Vml("Shell", "nostick-lib next '" .. item.id .. "' 2>&1")
+    if not (out or ""):match("^At the next restart") then return Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Boot now") end
+    Vml("Shell", "systemctl reboot")
+    return
+end
 -- restart straight into the selected disk, or into the selected ISO's live system, skipping the firmware
 -- and the boot menu (kexec). Fast, but it skips the hardware reset a normal restart does.
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
@@ -1005,7 +1017,14 @@ LUA
 @Script BootRestart
 Interpreter=lua
 <<LUA
-if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
+if NS_OS then
+    local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
+    if not item or item.part then return end
+    if not item.prepared then return Vml("InfoDialog", item.name .. " can't be started yet: " .. item.detail .. ".", "No-Stick") end
+    local out = Vml("Shell", "nostick-lib next '" .. item.id .. "' 2>&1")
+    Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Boot at restart")
+    return
+end
 -- boot the selected VHD (or ISO, live) at the next restart, once. Adds it to the boot menu first if needed.
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item then return end
