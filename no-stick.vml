@@ -110,6 +110,18 @@ Content=Start by default
 FontSize=13
 OnClick=MenuDefault
 
+@Button btnMAdd
+Parent=MenuButtons
+Content=Add an action...
+FontSize=13
+OnClick=MenuAddAction
+
+@Button btnMRemove
+Parent=MenuButtons
+Content=Remove action
+FontSize=13
+OnClick=MenuRemoveAction
+
 @Button btnMTimeout
 Parent=MenuButtons
 Content=Auto-boot...
@@ -725,7 +737,7 @@ do
         if level then
             NS_MENU[#NS_MENU + 1] = {level = tonumber(level), id = id, title = title, flags = flags,
                 hidden = flags:find("hidden") ~= nil, isdefault = flags:find("default") ~= nil,
-                fixed = (id == "" or flags:find("submenu") ~= nil)}
+                fixed = (id == "" or flags:find("submenu") ~= nil), custom = flags:find("custom") ~= nil}
         end
     end
     if NS_MSELID then
@@ -751,6 +763,8 @@ do
     local can = (NS_OS and m and not m.fixed) and "true" or "false"
     for _, b in ipairs({"btnMUp", "btnMDown", "btnMRename", "btnMHide", "btnMDefault"}) do Vml("SetProperty", b, "IsEnabled", can) end
     Vml("SetProperty", "btnMTimeout", "Content", (NS_TIMEOUT and NS_TIMEOUT > 0) and ("Auto-boot: " .. NS_TIMEOUT .. "s") or "Auto-boot: off")
+    Vml("SetProperty", "btnMRemove", "IsEnabled", (NS_OS and m and m.custom) and "true" or "false")
+    Vml("SetProperty", "btnMAdd", "IsEnabled", NS_OS and "true" or "false")
     Vml("SetProperty", "btnMTimeout", "IsEnabled", NS_OS and "true" or "false")
     Vml("SetProperty", "btnMRepair", "IsEnabled", NS_OS and "true" or "false")
 end
@@ -1968,4 +1982,29 @@ if Vml("Shell", "command -v xterm >/dev/null 2>&1 && echo yes"):match("yes") == 
     return Vml("InfoDialog", "There is no terminal in this build.", "Shell")
 end
 Vml("Shell", "nohup setsid xterm -fa 'DejaVu Sans Mono' -fs 13 -bg '#0D1320' -fg '#C8D3DF' -geometry 110x32 >/dev/null 2>&1 &")
+LUA
+
+@Script MenuAddAction
+Interpreter=lua
+<<LUA
+if not NS_OS then return end
+local t = Vml("PromptDialog", "Add an action", "Name to show in the boot menu:", "")
+if not t or t == "" then return end
+local c = Vml("PromptDialog", "Add an action", "What it does, as a boot menu command.\nExamples:   reboot     halt     fwsetup     chainloader /EFI/BOOT/BOOTX64.EFI", "")
+if not c or c == "" then return end
+t = t:gsub("['\"|\\$`]", ""); c = c:gsub("'", "")
+local out = Vml("Shell", "nostick-lib action add '" .. t .. "' '" .. c .. "' 2>&1")
+if not (out or ""):match("^Added") then return Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Add an action") end
+Vml("Shell", "nostick-lib write")
+Vml("RunScript", "Load")
+LUA
+
+@Script MenuRemoveAction
+Interpreter=lua
+<<LUA
+local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
+if not NS_OS or not m or not m.custom then return end
+if Vml("ConfirmDialog", "Remove the action '" .. m.title .. "' from this PC?", "Remove action") ~= "true" then return end
+Vml("Shell", "nostick-lib action remove '" .. m.id .. "' >/dev/null; nostick-lib write")
+Vml("RunScript", "Load")
 LUA

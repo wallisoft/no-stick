@@ -6,6 +6,8 @@
 #   nostick-lib hide ID | show ID | default [ID] | timeout SECONDS     the menu editor's choices (menu.conf)
 #   nostick-lib lines           the menu as the editor shows it (LEVEL|ID|TITLE|FLAGS)
 #   nostick-lib rename ID [TITLE] | move ID up|down      rename a line, or move it within its part of the menu
+#   nostick-lib action add TITLE COMMANDS | action remove ID      your own actions in the menu (Restart, Power off
+#                               and Firmware settings come built in)
 #   nostick-lib next [ID]       start ID once at the next restart (no ID = cancel)
 # Drives are opened read-only. Only `write` changes anything, and only \EFI\NoStick\nostick.cfg.
 # KIND: win (a Windows with its own folder on the boot partition), efi (an installed system's loader),
@@ -42,6 +44,15 @@ scan() {
             [ "$(basename "$l")" = grubx64.efi ] && [ -f "$(dirname "$l")/shimx64.efi" ] && continue
             t=$(echo "$n" | sed 's/^./\U&/')
             echo "efi|efi:$n|$t|$ESP|/EFI/$n/$(basename "$l")|ready|"
+        done
+        # actions: things the menu can do that are not systems. Three come built in; more are files in \EFI\NoStick\actions
+        echo "act|act:restart|Restart|$ESP||ready|builtin:reboot"
+        echo "act|act:poweroff|Power off|$ESP||ready|builtin:halt"
+        echo "act|act:firmware|Firmware settings|$ESP||ready|builtin:fwsetup"
+        for a in $M/esp/EFI/NoStick/actions/*.cfg; do
+            [ -f "$a" ] || continue
+            n=$(basename "$a" .cfg); t=$(sed -n '1s/^# *title: *//p' "$a" | tr -d '\r')
+            echo "act|act:$n|${t:-$n}|$ESP|/EFI/NoStick/actions/$n.cfg|ready|file"
         done
         umount $M/esp
     fi
@@ -101,7 +112,7 @@ scan() {
 }
 
 # which part of the menu an item belongs to
-GK='function gk(k,e){ if(k=="efi"||(k=="win"&&e=="")) return "top"; if(k=="win") return "winvhd"; if(k=="img") return "img"; if(k=="iso"&&e!="nostick") return "iso"; if(k=="iso") return "admin"; return "none" }'
+GK='function gk(k,e){ if(k=="efi"||(k=="win"&&e=="")) return "top"; if(k=="win") return "winvhd"; if(k=="img") return "img"; if(k=="iso"&&e!="nostick") return "iso"; if(k=="iso") return "admin"; if(k=="act") return "act"; return "none" }'
 
 loadconf() {   # a copy of menu.conf from the boot partition (empty if there is none yet)
     CONF=$M/menu.conf; : > $CONF
@@ -121,6 +132,11 @@ hidden() { conf hide | grep -qxF "$1"; }
 
 entry() {   # one menu line for an item; $1 = indent
     case "$KIND" in
+    act)
+        case "$EXTRA" in
+        builtin:*) printf '%smenuentry "%s" --id "%s" { %s }\n' "$1" "$TITLE" "$ID" "${EXTRA#builtin:}" ;;
+        file)      printf '%smenuentry "%s" --id "%s" {\n' "$1" "$TITLE" "$ID"; sed '1{/^# *title:/d}' "$M/actions/${ID#act:}.cfg" 2>/dev/null | tr -d '\r' | sed "s/^/$1  /"; printf '%s}\n' "$1" ;;
+        esac ;;
     win|efi) printf '%smenuentry "%s" --id "%s" {\n%s  search --no-floppy --file --set=root %s\n%s  chainloader %s\n%s}\n' "$1" "$TITLE" "$ID" "$1" "$WHERE" "$1" "$WHERE" "$1" ;;
     iso)
         case "$EXTRA" in
@@ -155,6 +171,8 @@ group() {   # $1 = scan file, $2 = awk test on the fields, $3 = submenu title (e
 
 menu() {
     loadconf; S=$M/scan.txt; scan | ordered > $S
+    rm -rf $M/actions; mkdir -p $M/actions
+    E=$(esp_dev) && { mount -t vfat -o ro /dev/$E $M/esp; cp $M/esp/EFI/NoStick/actions/*.cfg $M/actions/ 2>/dev/null; umount $M/esp; }
     t=$(conf timeout | head -1); d=$(conf default | head -1)
     [ -n "$d" ] && d=$(menupath $S "$d")
     cat <<HEAD
@@ -207,7 +225,7 @@ HEAD
     group $S '$1=="img"' "Linux virtual disks" "sub:img"
     group $S '$1=="iso" && $7!="nostick"' "ISOs" "sub:iso"
     group $S '$1=="iso" && $7=="nostick"' "" | sed 's/^menuentry "[^"]*"/menuentry "No-Stick admin"/'
-    printf 'menuentry "Restart" { reboot }\nmenuentry "Power off" { halt }\n'
+    group $S '$1=="act"' ""
 }
 
 lines() {   # the menu as the editor shows it:  LEVEL|ID|TITLE|FLAGS   (hidden items included, flagged)
@@ -215,7 +233,7 @@ lines() {   # the menu as the editor shows it:  LEVEL|ID|TITLE|FLAGS   (hidden i
     emit() {
         awk -F'|' "$1" $S | while IFS='|' read KIND ID TITLE DEV WHERE STATE EXTRA; do
             [ "$STATE" = ready ] || continue
-            f=""; hidden "$ID" && f="hidden"; [ "$ID" = "$d" ] && f="$f default"
+            f=""; hidden "$ID" && f="hidden"; [ "$ID" = "$d" ] && f="$f default"; [ "$KIND" = act ] && [ "$EXTRA" = file ] && f="$f custom"
             echo "$2|$ID|$TITLE|$f"
         done
     }
@@ -224,7 +242,26 @@ lines() {   # the menu as the editor shows it:  LEVEL|ID|TITLE|FLAGS   (hidden i
     c=$(emit '$1=="img"' 1);           [ -n "$c" ] && { echo "0|sub:img|Linux virtual disks  >|submenu"; echo "$c"; }
     c=$(emit '$1=="iso" && $7!="nostick"' 1); [ -n "$c" ] && { echo "0|sub:iso|ISOs  >|submenu"; echo "$c"; }
     emit '$1=="iso" && $7=="nostick"' 0 | awk -F'|' -v OFS='|' '{ $3="No-Stick admin"; print }'
-    echo "0||Restart|fixed"; echo "0||Power off|fixed"
+    emit '$1=="act"' 0
+}
+
+action() {   # add "Title" "boot menu commands"   |   remove act:NAME
+    E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
+    case "$1" in
+    add)
+        t=$(printf '%s' "$2" | tr -d '"|\\$`' | cut -c1-60); [ -n "$t" ] && [ -n "$3" ] || { echo "An action needs a name and at least one command."; exit 1; }
+        n=$(printf '%s' "$t" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9' '-' | sed 's/--*/-/g; s/^-//; s/-$//'); [ -n "$n" ] || n=action
+        printf '# title: %s\n%s\n' "$t" "$3" > $M/act.tmp
+        if command -v grub-script-check >/dev/null 2>&1; then
+            { echo "menuentry \"x\" {"; sed 1d $M/act.tmp; echo "}"; } > $M/act.chk
+            grub-script-check $M/act.chk >/dev/null 2>&1 || { echo "The boot menu would not understand that command, so nothing was added."; exit 1; }
+        fi
+        mount -t vfat -o rw /dev/$E $M/esp; mkdir -p $M/esp/EFI/NoStick/actions
+        cp $M/act.tmp "$M/esp/EFI/NoStick/actions/$n.cfg"; sync; umount $M/esp; echo "Added: $t" ;;
+    remove)
+        n=${2#act:}; case "$n" in restart|poweroff|firmware|"") echo "That one is built in. Hide it instead."; exit 1 ;; esac
+        mount -t vfat -o rw /dev/$E $M/esp; rm -f "$M/esp/EFI/NoStick/actions/$n.cfg"; sync; umount $M/esp; echo "Removed." ;;
+    esac
 }
 
 domove() {   # $1 = ID, $2 = up|down : swap it with its neighbour in the same part of the menu
@@ -279,6 +316,7 @@ case "$1" in
     lines) lines ;;
     rename) setconf title "$2" "$3" ;;
     move) domove "$2" "$3" ;;
+    action) action "$2" "$3" "$4" ;;
     conf) loadconf; cat $CONF ;;
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;

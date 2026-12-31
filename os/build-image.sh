@@ -6,6 +6,8 @@ sudo mkdir -p $R/opt $R/root/.vml/apps/no-stick
 sudo rsync -a --delete $HOME/.local/opt/vml/ $R/opt/vml/
 sudo rsync -a --exclude .git --exclude site --exclude windows --exclude os $HOME/projects/no-stick/ $R/root/.vml/apps/no-stick/
 sudo mkdir -p $R/opt/nostick-admin && sudo cp $HOME/projects/no-stick/os/nostick-admin.vml $R/opt/nostick-admin/
+sudo install -m 755 $HOME/projects/no-stick/os/nostick-lib $R/usr/local/bin/nostick-lib
+sudo install -m 755 $HOME/projects/no-stick/os/session $R/opt/nostick-admin/session
 echo nostick | sudo tee $R/etc/hostname >/dev/null
 sudo tee $R/etc/systemd/system/nostick-ui.service >/dev/null <<'UNIT'
 [Unit]

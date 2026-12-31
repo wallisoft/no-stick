@@ -7,7 +7,24 @@ Scripts, in order: `build-root.sh`, `add-screen-and-splash.sh`, `add-test-access
 it adds an SSH way in for the build machine's key), `build-image.sh`. `nsiso-hook` is the start-up hook
 that finds the image file on any drive. `nostick-admin.vml` is the front page.
 
-## Where it got to, on one real PC
+## Where it is (31 Dec, evening of a long night)
+
+The OS now starts the No-Stick app itself (`no-stick.vml` 0.9.0), 1360 wide and centred, in about five seconds
+after the firmware hands over. Inside the OS the app works through `nostick-lib`:
+
+- **Library tab:** every system, ISO, disk file and partition on the PC, with the old coloured markers.
+- **Boot menu tab:** the menu in the boot menu's own colours; move, rename, hide, default, countdown, repair.
+- **Actions:** Restart, Power off and Firmware settings come built in; more can be added from the editor.
+- **Boot now / Boot at restart:** a one-time choice the menu uses once and clears.
+- **Gear:** an SSH switch (random password, shown once, gone at restart), a root shell, Kato still to do.
+
+Proven on the real PC: the menu written by Repair boot, starting a Windows disk from it, the screen,
+real mouse and keyboard, dialogs. Emulator only: the one-time choice, defaults inside submenus, actions.
+Not built: download, add ISO, new disk, install, back up, restore, delete, rename of library items.
+
+`nostick-admin.vml` is the earlier dark front page, kept for its styling.
+
+## Earlier notes
 
 Works:
 - Starts from a 586 MB image file on the Windows drive; quiet start-up screen with a progress bar.
