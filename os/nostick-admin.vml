@@ -1,6 +1,6 @@
 # No-Stick admin: the full-screen front page of No-Stick OS.
-# First attempt. It LOOKS at the PC (read-only) and lists what it finds; Restart and Power off work;
-# "Open the full app" starts the ordinary No-Stick window. The other tiles say what they will do.
+# It looks at the PC (read-only), lists the library, and edits No-Stick's boot menu through nostick-lib:
+# show or hide a line, choose the default, set the countdown, write the menu. Restart and Power off work.
 @Window Admin
 Title=No-Stick
 WindowState=FullScreen
@@ -93,45 +93,45 @@ Parent=TilesBar
 Orientation=Horizontal
 Spacing=16
 
-@Button tileInstall
+@Button tileShow
 Parent=Tiles
-Content=Install Linux into a disk file
-Width=285
+Content=Show or hide in the menu
+Width=270
 Height=104
-FontSize=16
-Background=#F5A623
-Foreground=#0D1320
-OnClick=TileInstall
+FontSize=15
+OnClick=TileShow
 
-@Button tileRepair
+@Button tileDefault
 Parent=Tiles
-Content=Repair the boot menu
-Width=285
+Content=Start this by default
+Width=270
 Height=104
-FontSize=16
-Background=#1B2A3D
-Foreground=White
-OnClick=TileRepair
+FontSize=15
+OnClick=TileDefault
 
-@Button tileResize
+@Button tileTimeout
 Parent=Tiles
-Content=Make room: shrink or resize
-Width=285
+Content=Countdown
+Width=270
 Height=104
-FontSize=16
-Background=#1B2A3D
-Foreground=White
-OnClick=TileResize
+FontSize=15
+OnClick=TileTimeout
 
-@Button tileApp
+@Button tileWrite
 Parent=Tiles
-Content=Open the full No-Stick app
-Width=285
+Content=Write the boot menu
+Width=270
 Height=104
-FontSize=16
-Background=#1B2A3D
-Foreground=White
-OnClick=TileApp
+FontSize=15
+OnClick=TileWrite
+
+@Button tileMore
+Parent=Tiles
+Content=More tools...
+Width=270
+Height=104
+FontSize=15
+OnClick=TileMore
 
 @Border LibCol
 Parent=Root
@@ -146,7 +146,7 @@ Parent=LibCol
 @TextBlock LibHead
 Parent=LibDock
 DockPanel.Dock=Top
-Text=LIBRARY  (ISOs and disk files found)
+Text=LIBRARY AND BOOT MENU  (click a line to choose it)
 FontSize=12
 FontWeight=Bold
 Foreground=#F5A623
@@ -239,15 +239,51 @@ lsblk -rno NAME,TYPE,FSTYPE | awk '($2=="part"||$2=="disk") && $3!="" && $3!="sq
 done
 ]])
 
-local parts, libs = 0, 0
+local parts = 0
 for line in (out or ""):gmatch("[^\n]+") do
     local kind, big, small = line:match("^(%u+)|([^|]*)|(.*)$")
-    if kind == "PART" then parts = parts + 1; row("PcRows", big, small)
-    elseif kind == "LIB" then libs = libs + 1; row("LibRows", big, small) end
+    if kind == "PART" then parts = parts + 1; row("PcRows", big, small) end
 end
 if parts == 0 then row("PcRows", "No drives found", "Nothing with a readable filesystem is attached.") end
-if libs == 0 then row("LibRows", "Nothing in the library yet", "ISOs and disk files kept in a NoStick folder will be listed here.") end
-Vml("SetProperty", "Status", "Text", parts .. " drive(s), " .. libs .. " library item(s). Nothing on this PC has been changed.")
+
+-- the library and the menu editor's choices
+NSA_HIDE, NSA_DEFAULT, NSA_TIMEOUT = {}, "", "8"
+for line in (Vml("Shell", "nostick-lib conf 2>/dev/null") or ""):gmatch("[^\n]+") do
+    local k, val = line:match("^(%a+)=(.*)$")
+    if k == "hide" then NSA_HIDE[val] = true elseif k == "default" then NSA_DEFAULT = val elseif k == "timeout" then NSA_TIMEOUT = val end
+end
+NSA_ITEMS = {}
+local KINDS = { win = "Windows", efi = "Installed system", iso = "ISO", img = "Linux disk file", vhdx = "Windows disk file" }
+for line in (Vml("Shell", "nostick-lib scan 2>/dev/null") or ""):gmatch("[^\n]+") do
+    local kind, id, title, dev, path, state, extra = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.*)$")
+    if kind then NSA_ITEMS[#NSA_ITEMS + 1] = { kind = kind, id = id, title = title, dev = dev, path = path, state = state, extra = extra } end
+end
+for i, it in ipairs(NSA_ITEMS) do
+    local inmenu = (it.state == "ready") and not NSA_HIDE[it.id]
+    local note = (it.state ~= "ready") and it.state or (inmenu and "in the menu" or "hidden from the menu")
+    if inmenu and it.id == NSA_DEFAULT then note = note .. ", starts by default" end
+    local b = "nsaLibRow" .. i
+    Vml("CreateControl", "Border", b, "LibRows")
+    Vml("SetProperty", b, "Background", (NSA_SEL == i) and "#2A405C" or "#141F2F")
+    Vml("SetProperty", b, "Padding", "14,9,14,9")
+    Vml("SetEvent", b, "OnPointerPressed", "RowPressed")
+    local st = "nsaLibStack" .. i
+    Vml("CreateControl", "StackPanel", st, b)
+    local t = "nsaLibBig" .. i
+    Vml("CreateControl", "TextBlock", t, st)
+    Vml("SetProperty", t, "Text", it.title)
+    Vml("SetProperty", t, "FontSize", "17")
+    Vml("SetProperty", t, "Foreground", inmenu and "White" or "#8FA0B3")
+    local d = "nsaLibSmall" .. i
+    Vml("CreateControl", "TextBlock", d, st)
+    Vml("SetProperty", d, "Text", (KINDS[it.kind] or it.kind) .. "   ·   " .. note)
+    Vml("SetProperty", d, "FontSize", "13")
+    Vml("SetProperty", d, "Foreground", (inmenu and it.id == NSA_DEFAULT) and "#F5A623" or "#9FB0C3")
+end
+if #NSA_ITEMS == 0 then row("LibRows", "Nothing found", "No systems, ISOs or disk files were found on this PC.") end
+Vml("SetProperty", "tileTimeout", "Content", "Countdown: " .. NSA_TIMEOUT .. " seconds")
+local sel = NSA_SEL and NSA_ITEMS[NSA_SEL]
+Vml("SetProperty", "Status", "Text", sel and ("Chosen: " .. sel.title) or (parts .. " drive(s), " .. #NSA_ITEMS .. " item(s). Click a line on the right to choose it."))
 LUA
 
 @Script Restart
@@ -262,26 +298,55 @@ Interpreter=lua
 if Vml("ConfirmDialog", "Power this PC off now?", "Power off") == "true" then Vml("Shell", "systemctl poweroff") end
 LUA
 
-@Script TileInstall
+@Script RowPressed
 Interpreter=lua
 <<LUA
-Vml("InfoDialog", "Not built yet.\n\nThis will reserve a disk file on a drive you choose, run the distro's own installer into it, and add its line to the No-Stick menu.", "Install Linux into a disk file")
+local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
+if not n or not NSA_ITEMS or not NSA_ITEMS[n] then return end
+NSA_SEL = n
+Vml("RunScript", "Load")
 LUA
 
-@Script TileRepair
+@Script TileShow
 Interpreter=lua
 <<LUA
-Vml("InfoDialog", "Not built yet.\n\nThis will rebuild the No-Stick menu from what is on this PC and refresh the direct line for each Windows.", "Repair the boot menu")
+local it = NSA_SEL and NSA_ITEMS and NSA_ITEMS[NSA_SEL]
+if not it then return Vml("InfoDialog", "Click a line in the library first.", "Show or hide") end
+if it.state ~= "ready" then return Vml("InfoDialog", it.title .. " can't go in the menu yet: " .. it.state .. ".", "Show or hide") end
+Vml("Shell", "nostick-lib " .. (NSA_HIDE[it.id] and "show" or "hide") .. " '" .. it.id .. "'")
+Vml("RunScript", "Load")
 LUA
 
-@Script TileResize
+@Script TileDefault
 Interpreter=lua
 <<LUA
-Vml("InfoDialog", "Not built yet.\n\nLinux drives can be resized from here. A Windows drive is only ever shrunk from inside Windows, never from here.", "Make room")
+local it = NSA_SEL and NSA_ITEMS and NSA_ITEMS[NSA_SEL]
+if not it then return Vml("InfoDialog", "Click a line in the library first.", "Start by default") end
+if it.state ~= "ready" or NSA_HIDE[it.id] then return Vml("InfoDialog", "Only something that is in the menu can start by default.", "Start by default") end
+Vml("Shell", "nostick-lib default '" .. ((NSA_DEFAULT == it.id) and "" or it.id) .. "'")
+Vml("RunScript", "Load")
 LUA
 
-@Script TileApp
+@Script TileTimeout
 Interpreter=lua
 <<LUA
-Vml("Shell", "nohup /opt/vml/vml /root/.vml/apps/no-stick/no-stick.vml >/dev/null 2>&1 &")
+local s = Vml("PromptDialog", "Countdown", "Seconds the menu waits before starting the default (0 = no wait, -1 = wait for a choice):", NSA_TIMEOUT or "8")
+local n = tonumber(s or "")
+if not n or n < -1 or n > 120 then return end
+Vml("Shell", "nostick-lib timeout " .. math.floor(n))
+Vml("RunScript", "Load")
+LUA
+
+@Script TileWrite
+Interpreter=lua
+<<LUA
+if Vml("ConfirmDialog", "Write the boot menu from what is shown here?\n\nThe current menu is kept beside the new one, so it can be put back.", "Write the boot menu") ~= "true" then return end
+local out = Vml("Shell", "nostick-lib write 2>&1")
+Vml("InfoDialog", (out and out ~= "") and out or "No reply from the menu writer.", "Write the boot menu")
+LUA
+
+@Script TileMore
+Interpreter=lua
+<<LUA
+Vml("InfoDialog", "Still to build:\n\n  Start something now, or at the next restart\n  Add an ISO, download a distro, make a new disk\n  Install Linux into a disk file\n  Back up and restore a disk\n  A shell and recovery tools", "More tools")
 LUA

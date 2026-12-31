@@ -3,6 +3,7 @@
 #   nostick-lib scan            one line per item:  KIND|ID|TITLE|DEVICE|PATH|STATE|EXTRA
 #   nostick-lib menu            print the boot menu that scan + menu.conf give
 #   nostick-lib write           back up the menu on the boot partition, then write the new one
+#   nostick-lib hide ID | show ID | default [ID] | timeout SECONDS     the menu editor's choices (menu.conf)
 # Drives are opened read-only. Only `write` changes anything, and only \EFI\NoStick\nostick.cfg.
 # KIND: win (a Windows with its own folder on the boot partition), efi (an installed system's loader),
 #       iso, img (Linux disk file), vhdx (Windows disk file).
@@ -175,9 +176,23 @@ HEAD
     printf 'menuentry "Restart" { reboot }\nmenuentry "Power off" { halt }\n'
 }
 
+setconf() {   # $1 = hide|show|default|timeout, $2 = value
+    E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
+    mount -t vfat -o rw /dev/$E $M/esp; f=$M/esp/EFI/NoStick/menu.conf; touch $f
+    case "$1" in
+        hide)    grep -qxF "hide=$2" $f || echo "hide=$2" >> $f ;;
+        show)    grep -vxF "hide=$2" $f > $M/c.tmp; cat $M/c.tmp > $f ;;
+        default) grep -v '^default=' $f > $M/c.tmp; cat $M/c.tmp > $f; [ -n "$2" ] && echo "default=$2" >> $f ;;
+        timeout) grep -v '^timeout=' $f > $M/c.tmp; cat $M/c.tmp > $f; echo "timeout=$2" >> $f ;;
+    esac
+    sync; cat $f; umount $M/esp
+}
+
 case "$1" in
     scan) scan ;;
     menu) menu ;;
+    conf) E=$(esp_dev) && { mount -t vfat -o ro /dev/$E $M/esp; cat $M/esp/EFI/NoStick/menu.conf 2>/dev/null; umount $M/esp; } ;;
+    hide|show|default|timeout) setconf "$1" "$2" ;;
     write)
         E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
         menu > $M/new.cfg
@@ -186,5 +201,5 @@ case "$1" in
         cp $M/esp/EFI/NoStick/nostick.cfg "$M/esp/EFI/NoStick/nostick.cfg.before-$(date +%Y%m%d-%H%M%S)"
         cp $M/new.cfg $M/esp/EFI/NoStick/nostick.cfg; sync; umount $M/esp
         echo "Menu written ($(grep -c 'menuentry' $M/new.cfg) lines). The previous one is kept beside it." ;;
-    *) echo "usage: nostick-lib scan | menu | write"; exit 2 ;;
+    *) echo "usage: nostick-lib scan | menu | write | conf | hide ID | show ID | default [ID] | timeout SECONDS"; exit 2 ;;
 esac
