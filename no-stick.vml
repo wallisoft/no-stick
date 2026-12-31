@@ -380,13 +380,13 @@ FontSize=13
 Parent=libTabs
 Header=Library
 
-@TabPage pMenu
-Parent=libTabs
-Header=Boot menu
-
 @TabPage pParts
 Parent=libTabs
 Header=Partitions
+
+@TabPage pMenu
+Parent=libTabs
+Header=Boot menu
 
 @ScrollViewer partScroll
 Parent=pParts
@@ -1938,8 +1938,8 @@ Interpreter=lua
 local tab = tonumber(Vml("GetProperty", "libTabs", "SelectedIndex")) or 0
 Vml("SetProperty", "Buttons", "IsVisible", tab == 0 and "true" or "false")
 Vml("SetProperty", "btnDelete", "IsVisible", tab == 0 and "true" or "false")
-Vml("SetProperty", "MenuButtons", "IsVisible", tab == 1 and "true" or "false")
-Vml("SetProperty", "PartButtons", "IsVisible", tab == 2 and "true" or "false")
+Vml("SetProperty", "PartButtons", "IsVisible", tab == 1 and "true" or "false")
+Vml("SetProperty", "MenuButtons", "IsVisible", tab == 2 and "true" or "false")
 LUA
 
 @Script PartRowPressed
