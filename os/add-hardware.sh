@@ -2,7 +2,7 @@
 # No-Stick OS: graphics firmware and a fallback screen driver, wired network, and an SSH server that stays OFF
 # until the user turns it on from Settings (random password, gone at restart).
 set -e
-N=${NSOS_DIR:-$HOME/tmp/nsos}; R=$N/root; REPO=$HOME/projects/no-stick/os
+N=${NSOS_DIR:-$HOME/tmp/nsos}; R=$N/root; REPO=$(cd "$(dirname "$0")" && pwd)
 for d in dev proc sys; do sudo mount --bind /$d $R/$d; done
 sudo mount -t devpts devpts $R/dev/pts 2>/dev/null || true
 trap 'sudo umount $R/dev/pts 2>/dev/null; for d in sys proc dev; do sudo umount $R/$d 2>/dev/null; done' EXIT

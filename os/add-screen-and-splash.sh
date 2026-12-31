@@ -1,7 +1,7 @@
 #!/bin/bash
 # No-Stick OS: a real pointer (small X server + kiosk window manager) and a quiet start-up screen with a progress bar
 set -e
-N=${NSOS_DIR:-$HOME/tmp/nsos}; R=$N/root; REPO=$HOME/projects/no-stick/os
+N=${NSOS_DIR:-$HOME/tmp/nsos}; R=$N/root; REPO=$(cd "$(dirname "$0")" && pwd)
 for d in dev proc sys; do sudo mount --bind /$d $R/$d; done
 trap 'for d in sys proc dev; do sudo umount $R/$d 2>/dev/null; done' EXIT
 sudo cp /etc/resolv.conf $R/etc/resolv.conf

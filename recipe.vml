@@ -1,0 +1,47 @@
+# No-Stick: what Bob builds, and where (the recipe's shape is in tools/bob/recipe.py, in the Visualised repo).
+# In Bob: the project's name > "From a folder..." > this folder.
+# The app is VML files run by the Visualised runtime, so nothing is compiled: each build is a command.
+
+@Recipe NoStick
+Text=No-Stick
+Version=no-stick.vml:Version
+
+# The Linux download: the app's files in a tar.gz, and the installer that fetches it.
+@Build Linux
+Machine=here
+Kind=command
+Run=./package.sh
+Results=dist/no-stick.tar.gz, dist/install.sh
+
+# The Windows 11 download: the installer script with No-Stick's loader and theme, in a zip.
+# Built here on Linux (it needs grub-mkstandalone); it is run on the Windows PC.
+@Build Windows
+Text=Windows installer
+Machine=here
+Kind=command
+Run=windows/build-payload.sh dist
+Results=dist/no-stick-windows.zip
+
+# The No-Stick OS image, built from nothing (about ten minutes; needs sudo and debootstrap here).
+# It has its own version, in os/VERSION, and fails if the image has any way in or any test tool.
+@Build OS
+Text=No-Stick OS image
+Machine=here
+Kind=command
+Run=os/build.sh
+Results=dist/nostick-os-*.iso, dist/nostick-os-*.iso.sha256
+
+# The website, from site/ and docs/ (the help pages).
+@Build Site
+Text=Website
+Machine=here
+Kind=command
+Run=python3 site/build.py
+Results=site/public
+
+# Major and minor versions: GitHub's own build and release of the Linux download.
+@Build GitHub
+Text=GitHub release
+Kind=github
+Tag=v{version}
+Workflow=Release

@@ -1,18 +1,18 @@
 #!/bin/bash
 # No-Stick OS: add the Visualised runtime and the No-Stick app, start it full-screen, pack a test ISO
 set -e
-N=${NSOS_DIR:-$HOME/tmp/nsos}; R=$N/root; REPO=$HOME/projects/no-stick/os
+N=${NSOS_DIR:-$HOME/tmp/nsos}; R=$N/root; REPO=$(cd "$(dirname "$0")" && pwd)
 sudo mkdir -p $R/opt $R/root/.vml/apps/no-stick
 sudo rsync -a --delete $HOME/.local/opt/vml/ $R/opt/vml/
-sudo rsync -a --exclude .git --exclude site --exclude windows --exclude os $HOME/projects/no-stick/ $R/root/.vml/apps/no-stick/
-sudo mkdir -p $R/opt/nostick-admin && sudo cp $HOME/projects/no-stick/os/nostick-admin.vml $R/opt/nostick-admin/
-sudo install -m 755 $HOME/projects/no-stick/os/nostick-lib $R/usr/local/bin/nostick-lib
-sudo install -m 755 $HOME/projects/no-stick/os/session $R/opt/nostick-admin/session
-sudo install -m 644 $HOME/projects/no-stick/os/openbox.xml $R/opt/nostick-admin/openbox.xml
+sudo rsync -a --exclude .git --exclude site --exclude windows --exclude os --exclude docs --exclude dist --exclude .github $REPO/../ $R/root/.vml/apps/no-stick/
+sudo mkdir -p $R/opt/nostick-admin && sudo cp $REPO/nostick-admin.vml $R/opt/nostick-admin/
+sudo install -m 755 $REPO/nostick-lib $R/usr/local/bin/nostick-lib
+sudo install -m 755 $REPO/session $R/opt/nostick-admin/session
+sudo install -m 644 $REPO/openbox.xml $R/opt/nostick-admin/openbox.xml
 echo nostick | sudo tee $R/etc/hostname >/dev/null
 # what this image is: the OS has its own version, separate from the app's (which can update itself on top)
-OSV=$(cat $HOME/projects/no-stick/os/VERSION)
-APPV=$(sed -n 's/^Version=//p' $HOME/projects/no-stick/no-stick.vml | head -1)
+OSV=$(cat $REPO/VERSION)
+APPV=$(sed -n 's/^Version=//p' $REPO/../no-stick.vml | head -1)
 printf 'NOSTICK_OS_VERSION=%s\nNOSTICK_APP_VERSION=%s\nBUILT=%s\n' "$OSV" "$APPV" "$(date -u +%FT%TZ)" | sudo tee $R/etc/nostick-os-release >/dev/null
 sudo tee $R/etc/systemd/system/nostick-ui.service >/dev/null <<'UNIT'
 [Unit]

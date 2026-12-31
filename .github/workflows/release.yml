@@ -56,12 +56,8 @@ jobs:
           echo "the forms parse in the released runtime"
       - name: Package
         run: |
-          mkdir -p stage/no-stick
-          cp no-stick.vml download.vml settings.vml no-stick.png LICENSE stage/no-stick/
-          mkdir stage/no-stick/recipes
-          cp recipes/*.recipe recipes/README.md stage/no-stick/recipes/
-          echo "${{ steps.v.outputs.version }}" > stage/no-stick/VERSION
-          tar czf no-stick.tar.gz -C stage no-stick
+          ./package.sh
+          cp dist/no-stick.tar.gz dist/install.sh .
           tar tzf no-stick.tar.gz
       - uses: softprops/action-gh-release@v2
         with:
