@@ -852,7 +852,7 @@ do
         local row, tx = "prow" .. i, "ptx" .. i
         Vml("CreateControl", "Border", row, "partRows")
         Vml("SetProperty", row, "Padding", "8,6,8,6")
-        Vml("SetProperty", row, "Background", (NS_PSEL == i) and "#DBEAFE" or ((i % 2 == 0) and "#F3F4F6" or "#FFFFFF"))
+        Vml("SetProperty", row, "Background", (NS_PSEL == i) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF"))
         Vml("SetEvent", row, "OnPointerPressed", "PartRowPressed")
         Vml("CreateControl", "TextBlock", tx, row)
         Vml("SetProperty", tx, "FontFamily", "monospace")
@@ -906,18 +906,28 @@ do
     if #NS_MENU == 0 then
         text("mtx0", "menuRows", "The boot menu is empty.", 14, "#9FB0C3", nil, "60,8,10,8")
     end
-    local m = NS_MSEL and NS_MENU[NS_MSEL]
-    local can = (m and not m.fixed) and "true" or "false"
-    for _, b in ipairs({"btnMUp", "btnMDown", "btnMRename", "btnMHide", "btnMDefault"}) do Vml("SetProperty", b, "IsEnabled", can) end
-    Vml("SetProperty", "btnMTimeout", "Content", (NS_TIMEOUT and NS_TIMEOUT > 0) and ("Auto-boot: " .. NS_TIMEOUT .. "s") or "Auto-boot: off")
-    Vml("SetProperty", "btnMRemove", "IsEnabled", (m and m.custom) and "true" or "false")
-    Vml("SetProperty", "btnMAdd", "IsEnabled", "true")
-    Vml("SetProperty", "btnMTimeout", "IsEnabled", "true")
-    Vml("SetProperty", "btnMRepair", "IsEnabled", "true")
-    -- "Install" until No-Stick's menu is in place, "Rebuild" after; "Restore original boot" only when there is something to undo
-    local hooked = NS_OS or run("test -e /etc/grub.d/40_nostick && echo yes") == "yes"
-    Vml("SetProperty", "btnMRepair", "Content", hooked and "Rebuild boot menu" or "Install boot menu")
-    Vml("SetProperty", "btnMRestore", "IsEnabled", hooked and "true" or "false")
+    NS_HOOKED = NS_OS or run("test -e /etc/grub.d/40_nostick && echo yes") == "yes"
+    function ns_menu_paint(i)          -- one row of the boot menu tab, in its selected or plain colours
+        local m = NS_MENU[i]; if not m then return end
+        local sel = (NS_MSEL == i)
+        Vml("SetProperty", "mrow" .. i, "Background", sel and "#F5A623" or "#0D1320")
+        Vml("SetProperty", "mtx" .. i, "Foreground", sel and "#0D1320" or (m.hidden and "#5F7084" or ((m.flags:find("submenu") or m.id == "") and "#9FB0C3" or "#C8D3DF")))
+    end
+    function ns_menu_buttons()         -- what the editor's buttons can do for the selected line
+        local m = NS_MSEL and NS_MENU[NS_MSEL]
+        local can = (m and not m.fixed) and "true" or "false"
+        for _, b in ipairs({"btnMUp", "btnMDown", "btnMRename", "btnMHide", "btnMDefault"}) do Vml("SetProperty", b, "IsEnabled", can) end
+        Vml("SetProperty", "btnMTimeout", "Content", (NS_TIMEOUT and NS_TIMEOUT > 0) and ("Auto-boot: " .. NS_TIMEOUT .. "s") or "Auto-boot: off")
+        Vml("SetProperty", "btnMRemove", "IsEnabled", (m and m.custom) and "true" or "false")
+        Vml("SetProperty", "btnMAdd", "IsEnabled", "true")
+        Vml("SetProperty", "btnMTimeout", "IsEnabled", "true")
+        Vml("SetProperty", "btnMRepair", "IsEnabled", "true")
+        -- "Install" until No-Stick's menu is in place, "Rebuild" after; "Restore original boot" only when there is something to undo
+        local hooked = NS_HOOKED
+        Vml("SetProperty", "btnMRepair", "Content", hooked and "Rebuild boot menu" or "Install boot menu")
+        Vml("SetProperty", "btnMRestore", "IsEnabled", hooked and "true" or "false")
+    end
+    ns_menu_buttons()
 end
 if not NS_SEL or NS_SEL >= #LIBRARY then NS_SEL = -1 end
 Vml("SetStatusText", #LIBRARY .. " item(s)     orange = in the boot menu     green = the default     right-click a row for more")
@@ -930,7 +940,7 @@ Interpreter=lua
 -- paint the selection and enable what applies to it. NS_SEL is the selected row (0-based), or -1.
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 for i = 1, #(LIBRARY or {}) do
-    Vml("SetProperty", "row" .. (i - 1), "Background", (i - 1 == NS_SEL) and "#DBEAFE" or "#FFFFFF")
+    Vml("SetProperty", "row" .. (i - 1), "Background", (i - 1 == NS_SEL) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF"))
 end
 if NS_OS then
     for _, b in ipairs({"btnDownload", "btnAddIso", "btnNewVhd", "btnTryLive", "btnInstallVhd", "btnInstallPart",
@@ -2084,7 +2094,7 @@ Interpreter=lua
 local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
 if not n or not NS_PARTS or not NS_PARTS[n] then return end
 NS_PSEL = n
-for i = 1, #NS_PARTS do Vml("SetProperty", "prow" .. i, "Background", (i == n) and "#DBEAFE" or ((i % 2 == 0) and "#F3F4F6" or "#FFFFFF")) end
+for i = 1, #NS_PARTS do Vml("SetProperty", "prow" .. i, "Background", (i == n) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF")) end
 for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", "true") end
 Vml("SetStatusText", "/dev/" .. NS_PARTS[n].name .. "     " .. NS_PARTS[n].size .. "     " .. NS_PARTS[n].what)
 LUA
@@ -2126,8 +2136,11 @@ Interpreter=lua
 <<LUA
 local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
 if not n or not NS_MENU or not NS_MENU[n] then return end
+local was = NS_MSEL
 NS_MSEL = n; NS_MSELID = NS_MENU[n].id
-Vml("RunScript", "Load")
+if was then ns_menu_paint(was) end
+ns_menu_paint(n)
+ns_menu_buttons()
 LUA
 
 @Script MenuUp
