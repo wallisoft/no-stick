@@ -25,6 +25,8 @@ case "$1" in prereqs) prereqs; exit 0 ;; esac
 # so the real losetup goes in under a path of its own.
 copy_exec /usr/sbin/losetup /usr/lib/nostick/losetup
 manual_add_modules loop ext4
+# a Windows drive as the host (No-Stick on Windows): the in-kernel NTFS driver, where the kernel has it
+manual_add_modules ntfs3 2>/dev/null || true
 NSHOOKA
     cat > "$M/etc/initramfs-tools/scripts/local-top/nostick" << 'NSHOOKB'
 #!/bin/sh
@@ -50,7 +52,17 @@ modprobe -q ext4
 i=0
 while [ ! -e "/dev/disk/by-uuid/$VHD_HOST" ] && [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done
 mkdir -p /run/nostick/host
-mount -t ext4 -o rw "/dev/disk/by-uuid/$VHD_HOST" /run/nostick/host || panic "nostick: host mount failed ($VHD_HOST)"
+HOSTTYPE=$(blkid -s TYPE -o value "/dev/disk/by-uuid/$VHD_HOST" 2>/dev/null)
+case "$HOSTTYPE" in
+    ntfs)
+        # the host is a Windows drive. It must have been shut down properly (not hibernated, Fast Startup off).
+        modprobe -q ntfs3
+        mount -t ntfs3 -o rw,noatime "/dev/disk/by-uuid/$VHD_HOST" /run/nostick/host || panic "nostick: the Windows drive ($VHD_HOST) will not open for writing. Start Windows, turn Fast Startup off, shut down properly, and try again."
+        ;;
+    *)
+        mount -t ext4 -o rw "/dev/disk/by-uuid/$VHD_HOST" /run/nostick/host || panic "nostick: host mount failed ($VHD_HOST)"
+        ;;
+esac
 REAL="/run/nostick/host${VHD_FILE}"
 [ -f "$REAL" ] || panic "nostick: image not found at $REAL"
 LOOP=""
