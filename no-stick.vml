@@ -949,10 +949,18 @@ do
             Vml("SetEvent", g[1], "OnPointerPressed", "MenuGhost")
             text(g[1] .. "t", g[1], g[2], 15, "#F5A623", nil, nil)
         end
+        -- the honest claim, and where the detail is
+        Vml("CreateControl", "Border", "mgPerf", "menuRows")
+        Vml("SetProperty", "mgPerf", "Margin", "60,8,60,2")
+        Vml("SetProperty", "mgPerf", "Padding", "12,4,12,4")
+        Vml("SetProperty", "mgPerf", "Background", "#0D1320")
+        Vml("SetProperty", "mgPerf", "Height", "30")
+        Vml("SetEvent", "mgPerf", "OnPointerPressed", "MenuPerf")
+        text("mgPerft", "mgPerf", "A system in a file runs on your real hardware, very similar to a full install.   How similar?  >", 13, "#9FB0C3", nil, nil)
         text("mgend", "menuRows", " ", 15, "#0D1320", nil, "60,0,10,0")      -- room under the last line
     end
     -- the menu's rows keep their height and the tab scrolls: tell the panel how tall everything in it is
-    local tall = 150 + 46 * #NS_MENU + (NS_OS and 125 or 210)
+    local tall = 150 + 46 * #NS_MENU + (NS_OS and 165 or 250)
     Vml("SetProperty", "menuRows", "Height", tostring(tall + 40 * (NS_FWCOUNT or 0)))
     if #NS_MENU == 0 then
         text("mtx0", "menuRows", "The boot menu is empty.", 14, "#9FB0C3", nil, "60,8,10,8")
@@ -2312,6 +2320,12 @@ end
 Vml("SetProperty", "libTabs", "SelectedIndex", "0")
 Vml("RunScript", "TabPicked")
 Vml("RunScript", "Download")
+LUA
+
+@Script MenuPerf
+Interpreter=lua
+<<LUA
+Vml("OpenUrl", "https://no-stick.uk/help/performance.html")
 LUA
 
 @Script Configure
