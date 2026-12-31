@@ -2311,11 +2311,20 @@ Interpreter=lua
 <<LUA
 -- a "what could be here next" line: go to the library and start adding one
 if (Vml("GetSetting", "event_control") or ""):match("^mgWin") then
-    return Vml("InfoDialog", "A second Windows 11, in one file on your drive, started from this menu.\n\n" ..
-        "Today it is made from inside Windows: No-Stick for Windows (preview) has \"Install Windows from an ISO...\", " ..
-        "which builds the disk from an ISO you download from Microsoft and adds it to the boot menu. " ..
+    -- where to get Windows: the community catalogue names Microsoft's own page (so it can be corrected without a new app)
+    local page = Vml("Shell", "curl -fsSL --max-time 6 'https://raw.githubusercontent.com/wallisoft/nostick-distros/main/distros.json' 2>/dev/null | " ..
+        "python3 -c \"import json,sys; print(json.load(sys.stdin)['windows'][0]['page'])\" 2>/dev/null") or ""
+    page = page:gsub("%s+", "")
+    if not page:match("^https://[%w%.%-]*microsoft%.com/") then page = "https://www.microsoft.com/software-download/windows11" end
+    if Vml("ConfirmDialog", "A second Windows 11, in one file on your drive, started from this menu.\n\n" ..
+        "1. Download the Windows 11 ISO from Microsoft's own page (No-Stick supplies no copy of Windows).\n" ..
+        "2. Today the disk is then made from inside Windows: No-Stick for Windows (preview) has \"Install Windows from an ISO...\". " ..
+        "Building it from this window is being proven now.\n\n" ..
         "On our test PC the finished Windows starts cold in about six seconds.\n\n" ..
-        "It is coming to this window. Until then: no-stick.uk/help/windows.html", "Windows 11 in a file")
+        "Open Microsoft's download page?", "Windows 11 in a file") == "true" then
+        Vml("OpenUrl", page)
+    end
+    return
 end
 Vml("SetProperty", "libTabs", "SelectedIndex", "0")
 Vml("RunScript", "TabPicked")
