@@ -949,9 +949,10 @@ do
             Vml("SetEvent", g[1], "OnPointerPressed", "MenuGhost")
             text(g[1] .. "t", g[1], g[2], 15, "#F5A623", nil, nil)
         end
+        text("mgend", "menuRows", " ", 15, "#0D1320", nil, "60,0,10,0")      -- room under the last line
     end
     -- the menu's rows keep their height and the tab scrolls: tell the panel how tall everything in it is
-    local tall = 150 + 46 * #NS_MENU + (NS_OS and 90 or 175)
+    local tall = 150 + 46 * #NS_MENU + (NS_OS and 125 or 210)
     Vml("SetProperty", "menuRows", "Height", tostring(tall + 40 * (NS_FWCOUNT or 0)))
     if #NS_MENU == 0 then
         text("mtx0", "menuRows", "The boot menu is empty.", 14, "#9FB0C3", nil, "60,8,10,8")
