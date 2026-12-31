@@ -6,6 +6,9 @@
     nostick.py next ID           start ID once at the next restart (nothing restarts yet)
     nostick.py clear             forget a one-time choice
     nostick.py go ID             start ID once: set it, then restart this machine in a few seconds
+    nostick.py windows           (Windows PC) the Windows disk files the menu has lines for
+    nostick.py fresh NAME        (Windows PC) a fresh Windows 11: a new copy of the template disk, added to the menu
+    nostick.py unfresh NAME      (Windows PC) take that Windows out of the menus again (its disk file is kept)
 
 Answers are JSON on one line. Works on a Windows PC with No-Stick's own menu (run it elevated) and on a Linux PC
 where No-Stick sits behind the distro's GRUB menu (the changes need sudo without a password). Standard library only.
@@ -115,7 +118,18 @@ def main():
             if WIN: run(["shutdown", "/r", "/t", "5", "/c", "No-Stick: starting " + hit["title"]])
             else: subprocess.Popen(["sudo", "-n", "sh", "-c", "sleep 5; systemctl reboot"], start_new_session=True)
         out({"ok": True, "next": hit["path"], "title": hit["title"], "restarting": cmd == "go"})
-    fail("Unknown command. One of: status, systems, next ID, clear, go ID.")
+    if cmd in ("fresh", "unfresh", "windows"):
+        # a fresh Windows 11 from a template disk, on a Windows PC: the work is done by windows/nostick-fresh.ps1
+        if not WIN: fail("A fresh Windows is made on a Windows PC with No-Stick's menu installed.")
+        script = os.path.join(os.environ.get("SystemDrive", "C:") + "\\", "NoStick", "nostick-fresh.ps1")
+        if not os.path.exists(script): fail(script + " is missing.")
+        mode = {"fresh": "new", "unfresh": "remove", "windows": "list"}[cmd]
+        if mode != "list" and len(a) < 2: fail(f"{cmd} needs a short name.")
+        r = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, mode] + a[1:2])
+        line = (r.stdout.strip().splitlines() or [""])[-1]
+        try: out(json.loads(line), r.returncode)
+        except ValueError: fail((r.stdout + r.stderr).strip()[-300:] or "No answer from the Windows helper.")
+    fail("Unknown command. One of: status, systems, next ID, clear, go ID, windows, fresh NAME, unfresh NAME.")
 
 if __name__ == "__main__":
     main()

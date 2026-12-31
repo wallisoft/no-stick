@@ -29,3 +29,21 @@ Level=ask
 About=Start one system once, now: this machine restarts in five seconds and comes up in that system. It is out of reach until that system answers, so the person's yes first
 Param=id:text:The system's id (from systems)
 Run=go {id}
+
+@Command windows
+Level=look
+About=(Windows PC) The Windows disk files No-Stick's menu has lines for
+Run=windows
+
+@Command fresh
+Level=ask
+About=(Windows PC) A fresh Windows 11 for a test: a new copy of the template disk file (tens of GB, about a minute), with its own line in the boot menus. Start it with 'go' and its id. It uses disk space and changes the boot menus, so the person's yes first
+Param=name:text:A short name for it: small letters, digits and dashes
+Run=fresh {name}
+Background=yes
+
+@Command unfresh
+Level=ask
+About=(Windows PC) Take a Windows made with 'fresh' out of the boot menus again. Its disk file is kept for the person to delete
+Param=name:text:The name it was made with
+Run=unfresh {name}
