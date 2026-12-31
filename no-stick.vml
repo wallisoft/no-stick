@@ -934,9 +934,9 @@ do
         text(tx, row, label, 17, colour, nil, nil)
     end
     do
-        local ghosts = NS_OS and {} or { {"mgDistro", "+   Add a Linux distro: download one and install it into a file"},
+        local ghosts = NS_OS and {} or { {"mgDistro", "+   Linux: download a distro and install it to a file"},
                                          {"mgIso", "+   Try a distro live, straight from its ISO"} }
-        ghosts[#ghosts + 1] = {"mgWin", "+   Install Windows 11 into a virtual disk  (from Windows, for now)"}
+        ghosts[#ghosts + 1] = {"mgWin", "+   Windows 11: install it to a file  (from Windows, for now)"}
         text("mgl", "menuRows", "WHAT COULD BE HERE NEXT", 11, "#5F7084", "Bold", "60,16,10,4")
         for _, g in ipairs(ghosts) do
             Vml("CreateControl", "Border", g[1], "menuRows")
@@ -2307,7 +2307,7 @@ if (Vml("GetSetting", "event_control") or ""):match("^mgWin") then
         "Today it is made from inside Windows: No-Stick for Windows (preview) has \"Install Windows from an ISO...\", " ..
         "which builds the disk from an ISO you download from Microsoft and adds it to the boot menu. " ..
         "On our test PC the finished Windows starts cold in about six seconds.\n\n" ..
-        "It is coming to this window. Until then: no-stick.uk/help/windows.html", "Windows 11 in a virtual disk")
+        "It is coming to this window. Until then: no-stick.uk/help/windows.html", "Windows 11 in a file")
 end
 Vml("SetProperty", "libTabs", "SelectedIndex", "0")
 Vml("RunScript", "TabPicked")
