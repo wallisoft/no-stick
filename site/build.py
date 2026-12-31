@@ -23,6 +23,7 @@ HELP = [('linux', 'Getting started on Linux', 'Install No-Stick on Ubuntu, Mint 
         ('no-stick-os', 'The No-Stick OS', 'A small Debian-based system that starts from the boot menu in seconds and opens the No-Stick app.'),
         ('boot-menu', 'The boot menu', 'What No-Stick puts in your boot menu on Linux and Windows, and how to reorder, rename, hide and repair it.'),
         ('secure-boot', 'Secure Boot and No-Stick', 'Why No-Stick needs Secure Boot off on a Windows PC, what that costs, and where the setting is on Dell, HP, Lenovo, ASUS, Acer, MSI and others.'),
+        ('api', 'The API: starting systems from a script', 'Drive No-Stick from a script or an AI assistant: list what a PC can start, send it into a system once, and bring it home.'),
         ('undo', 'Removing No-Stick and getting back', 'How to remove No-Stick from Linux or Windows and get back to starting your usual system.'),
         ('faq', 'Questions', 'Short answers about what No-Stick is, what it changes, what it costs and where to report problems.')]
 CSS = open(os.path.join(HERE, 'style.css')).read()

@@ -1,0 +1,31 @@
+# No-Stick's API: what another program (TopCat, an assistant) may ask of it. See vml/appapi.py for the shape.
+@Api NoStick
+Run=python3 -u api/nostick.py
+About=Starts this PC into any system in No-Stick's boot menu (Windows or Linux disk files, ISOs, the No-Stick OS), once, and says what is there
+
+@Command status
+Level=look
+About=What this machine is running now, whether No-Stick's menu is installed, and any one-time choice waiting
+Run=status
+
+@Command systems
+Level=look
+About=Everything No-Stick's menu can start on this machine, each with the id that 'next' and 'go' take
+Run=systems
+
+@Command next
+Level=do
+About=Start one system ONCE at the next restart; restarts after that are back to normal. Nothing restarts yet
+Param=id:text:The system's id (from systems)
+Run=next {id}
+
+@Command clear
+Level=do
+About=Forget a one-time choice made with 'next'
+Run=clear
+
+@Command go
+Level=ask
+About=Start one system once, now: this machine restarts in five seconds and comes up in that system. It is out of reach until that system answers, so the person's yes first
+Param=id:text:The system's id (from systems)
+Run=go {id}
