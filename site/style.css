@@ -68,3 +68,4 @@ dialog::backdrop { background: rgba(17,24,39,.5); }
 dialog h3 { margin: 0 0 8px; }
 dialog button { border: 0; background: var(--bright); color: #fff; padding: 8px 16px; border-radius: 8px; font: inherit; cursor: pointer; }
 @media (max-width: 760px) { .doc { grid-template-columns: 1fr; } .doc aside { position: static; flex-direction: row; flex-wrap: wrap; } }
+a.btn3 { display: inline-block; border: 1.5px solid var(--bright); color: var(--bright); padding: 8.5px 18px; border-radius: 8px; font-weight: 600; text-decoration: none; }

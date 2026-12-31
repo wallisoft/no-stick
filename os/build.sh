@@ -20,5 +20,5 @@ if [ "$1" != "--test" ]; then
     echo "release checks passed: no way in, no test tools, SSH off"
 fi
 sha256sum $NSOS_DIR/$NSOS_ISO | tee $NSOS_DIR/$NSOS_ISO.sha256
-mkdir -p $REPO/../dist && cp $NSOS_DIR/$NSOS_ISO $REPO/../dist/ && ( cd $NSOS_DIR && sha256sum $NSOS_ISO ) > $REPO/../dist/$NSOS_ISO.sha256
+if [ "$1" != "--test" ]; then mkdir -p $REPO/../dist && cp $NSOS_DIR/$NSOS_ISO $REPO/../dist/nostick-os.iso && ( cd $REPO/../dist && sha256sum nostick-os.iso > nostick-os.iso.sha256 ); fi
 echo BUILD-DONE

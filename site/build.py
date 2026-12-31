@@ -6,7 +6,17 @@ HERE = os.path.dirname(os.path.abspath(__file__)); DOCS = os.path.join(HERE, '..
 PREVIEW = '--preview' in sys.argv
 BASE = 'https://no-stick.uk'
 REPO = 'https://github.com/wallisoft/no-stick'
-RELEASED = {'store': '', 'iso': ''}          # put the real URL in when it exists
+REL = REPO + '/releases/latest/download/'
+def released(name):
+    """The address of a file in the latest GitHub release, or '' when the release does not have it (yet)."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(REL + name, method='HEAD')
+        with urllib.request.urlopen(req, timeout=15) as r: return REL + name if r.status == 200 else ''
+    except Exception: return ''
+RELEASED = {'store': '',                               # the Microsoft Store listing, when there is one
+            'win': released('no-stick-windows.zip'),   # the Windows installer (preview)
+            'iso': released('nostick-os.iso')}         # the No-Stick OS image (preview)
 INSTALL = 'curl -fsSL https://github.com/wallisoft/no-stick/releases/latest/download/install.sh | bash'
 HELP = [('linux', 'Getting started on Linux', 'Install No-Stick on Ubuntu, Mint or Debian, add a distro, install it to a virtual disk and boot it on real hardware.'),
         ('windows', 'No-Stick on Windows 11', 'What No-Stick does on a Windows 11 PC today: its own boot menu, a second Windows in one file, and Linux from a file on the Windows drive.'),
@@ -66,6 +76,9 @@ function copyCmd(b){{navigator.clipboard.writeText(b.previousElementSibling.text
 def store_btn(cls):
     if RELEASED['store']: return f'<a class="{cls}" href="{RELEASED["store"]}">Get it from the Microsoft Store</a>'
     return f'''<a class="{cls}" href="#" onclick="return soon('No-Stick for Windows 11 is not in the Microsoft Store yet. It works on our test PC and the installer is being finished. The Help pages say what it does today.')">Microsoft Store</a>'''
+def win_btn(cls):
+    if RELEASED['win']: return f'<a class="{cls}" href="{RELEASED["win"]}">Download the installer (preview)</a>'
+    return f'''<a class="{cls}" href="#" onclick="return soon('The Windows 11 installer will be published with the next release. It has been tested on one PC so far.')">Installer (preview)</a>'''
 def iso_btn(cls):
     if RELEASED['iso']: return f'<a class="{cls}" href="{RELEASED["iso"]}">Download the No-Stick OS image</a>'
     return f'''<a class="{cls}" href="#" onclick="return soon('The No-Stick OS image will be published with the next release. It needs No-Stick\\'s own boot menu to start it, which is still a preview.')">No-Stick OS image</a>'''
@@ -122,7 +135,7 @@ dl = f'''<section><div class="wrap">
 <div class="card"><span class="tag ok">Released</span><h2>Linux app</h2><p>For Ubuntu, Mint, Debian and similar, with the GRUB boot menu. Installs into your home folder. Run the same command again to update.</p>
 {CODE}<p class="note"><a href="help/linux.html">Getting started on Linux</a> &nbsp;·&nbsp; <a href="{REPO}/releases/latest">Release notes and files</a></p></div>
 <div class="card"><span class="tag preview">Preview</span><h2>Windows 11</h2><p>No-Stick's own boot menu, a second Windows in one file, and Linux from a file on the Windows drive. Needs Secure Boot off.</p>
-<p>{store_btn("btn2")}</p><p class="note"><a href="help/windows.html">What works today</a> &nbsp;·&nbsp; <a href="help/secure-boot.html">About Secure Boot</a></p></div>
+<p>{win_btn("btn2")} &nbsp; {store_btn("btn3")}</p><p class="note"><a href="help/windows.html">What works today</a> &nbsp;·&nbsp; <a href="help/secure-boot.html">About Secure Boot</a></p></div>
 <div class="card"><span class="tag preview">Preview</span><h2>No-Stick OS image</h2><p>A small Debian-based system, about 700 MB, that starts from No-Stick's menu and opens the app. It carries its own version, separate from the app's.</p>
 <p>{iso_btn("btn2")}</p><p class="note"><a href="help/no-stick-os.html">About the No-Stick OS</a></p></div>
 </div>
@@ -141,4 +154,5 @@ for n, t, d in HELP:
 idx = '<h1>No-Stick help</h1><p class="sub">Every page here is a file in the repository, so anyone can correct or add to it.</p><div class="grid">' + \
       ''.join(f'<a class="card link" href="{n}.html"><h3>{html.escape(t)}</h3><p>{html.escape(d)}</p></a>' for n, t, d in HELP) + '</div>'
 page('help/index.html', 'No-Stick help', 'Help for No-Stick: getting started on Linux, Windows 11, the No-Stick OS, the boot menu, Secure Boot, and how to remove it.', f'<section><div class="wrap">{idx}</div></section>', depth=1)
+print('downloads:', {k: bool(v) for k, v in RELEASED.items()})
 print('built', sum(len(f) for _, _, f in os.walk(OUT)), 'files', '(preview)' if PREVIEW else '')

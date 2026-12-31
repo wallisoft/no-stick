@@ -839,7 +839,7 @@ do
             end
         end
     end
-    local fmt = "%-12s %8s %8s %8s   %-7s %-16s %s"
+    local fmt = "%-14s   %8s   %8s   %8s     %-9s   %-18s   %s"
     Vml("CreateControl", "Border", "prow0", "partRows")
     Vml("SetProperty", "prow0", "Padding", "8,6,8,6")
     Vml("SetProperty", "prow0", "Background", "#E5E7EB")
@@ -857,7 +857,7 @@ do
         Vml("CreateControl", "TextBlock", tx, row)
         Vml("SetProperty", tx, "FontFamily", "monospace")
         Vml("SetProperty", tx, "FontSize", "14")
-        Vml("SetProperty", tx, "Text", string.format(fmt, pt.name, pt.size, (pt.used ~= "" and pt.used or "-"), (pt.free ~= "" and pt.free or "-"), pt.fs:sub(1, 7), pt.label:sub(1, 16), pt.what))
+        Vml("SetProperty", tx, "Text", string.format(fmt, pt.name, pt.size, (pt.used ~= "" and pt.used or "-"), (pt.free ~= "" and pt.free or "-"), pt.fs:sub(1, 9), pt.label:sub(1, 18), pt.what))
     end
     local can = (NS_PSEL and NS_PARTS[NS_PSEL]) and "true" or "false"
     for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", can) end

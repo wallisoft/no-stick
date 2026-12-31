@@ -57,7 +57,9 @@ jobs:
       - name: Package
         run: |
           ./package.sh
-          cp dist/no-stick.tar.gz dist/install.sh .
+          sudo apt-get install -y -qq grub-efi-amd64-bin grub-common zip
+          windows/build-payload.sh dist
+          cp dist/no-stick.tar.gz dist/install.sh dist/no-stick-windows.zip .
           tar tzf no-stick.tar.gz
       - uses: softprops/action-gh-release@v2
         with:
@@ -67,7 +69,8 @@ jobs:
             `curl -fsSL https://github.com/wallisoft/no-stick/releases/latest/download/install.sh | bash`
 
             Installs into your home folder and adds No-Stick to your app menu. It fetches the Visualised runtime first if you don't have it.
-            Help: https://no-stick.uk/help/ . What boots today, and what doesn't yet: see RECIPES.md. Windows 11 and the No-Stick OS are previews and are not in this release.
+            Help: https://no-stick.uk/help/ . What boots today, and what doesn't yet: see RECIPES.md. **Windows 11 (preview, Secure Boot off):** `no-stick-windows.zip`; read https://no-stick.uk/help/windows.html first.
           files: |
             no-stick.tar.gz
             install.sh
+            no-stick-windows.zip

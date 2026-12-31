@@ -29,17 +29,34 @@ Text=No-Stick OS image
 Machine=here
 Kind=command
 Run=os/build.sh
-Results=dist/nostick-os-*.iso, dist/nostick-os-*.iso.sha256
+Results=dist/nostick-os.iso, dist/nostick-os.iso.sha256
 
-# The website, from site/ and docs/ (the help pages).
-@Build Site
-Text=Website
+# Add that image to the latest GitHub release (it never replaces one already there).
+@Build PublishOS
+Text=Publish OS image
 Machine=here
 Kind=command
-Run=python3 site/build.py
+Run=os/publish.sh
+Results=dist/nostick-os.iso.sha256
+
+# The website, from site/ and docs/ (the help pages), put on no-stick.uk/preview/ to look at first.
+@Build SitePreview
+Text=Website preview
+Machine=here
+Kind=command
+Run=site/publish.sh --preview
 Results=site/public
 
-# Major and minor versions: GitHub's own build and release of the Linux download.
+# The same, on the live site. The live site as it was is saved in dist/ first.
+# A download button is only shown when the latest GitHub release really has that file.
+@Build Site
+Text=Publish website
+Machine=here
+Kind=command
+Run=site/publish.sh
+Results=site/public
+
+# Major and minor versions: GitHub's own build and release of the Linux download and the Windows installer.
 @Build GitHub
 Text=GitHub release
 Kind=github
