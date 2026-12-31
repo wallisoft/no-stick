@@ -24,15 +24,17 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$W/iso" "$W/win"
 mount -o loop,ro "$ISO" "$W/iso"
-WIM=$(ls "$W"/iso/sources/install.wim "$W"/iso/sources/install.esd 2>/dev/null | head -1)
+WIM=""; for f in "$W/iso/sources/install.wim" "$W/iso/sources/install.esd"; do if [ -z "$WIM" ] && [ -f "$f" ]; then WIM=$f; fi; done
 [ -n "$WIM" ] || { echo "This ISO has no sources/install.wim or install.esd: is it a Windows ISO?"; exit 1; }
-echo "Editions in this ISO:"; wimlib-imagex info "$WIM" | awk -F': *' '/^Index/{i=$2} /^Name/{print "  " i ": " $2}'
+echo "Editions in this ISO:"; wimlib-imagex info "$WIM" | awk -F': *' '/^Index/{i=$2} /^Name/{print "  " i ": " $2}' || true
 echo "Using number $IDX. Making a ${SIZE} GB disk..."
 truncate -s "${SIZE}G" "$RAW"
 sgdisk -Z "$RAW" >/dev/null 2>&1 || true
 sgdisk -n 1:1MiB:+16MiB -t 1:0C01 -c 1:"Microsoft reserved partition" -n 2:0:0 -t 2:0700 -c 2:"Basic data partition" "$RAW" >/dev/null
 LOOP=$(losetup -fP --show "$RAW")
-mkfs.ntfs -f -q -L NoStick "${LOOP}p2"
+# tell NTFS where its partition starts (Windows reads this from the boot sector)
+START=$(sgdisk -i 2 "$RAW" | awk '/First sector/{print $3}')
+mkfs.ntfs -f -q -L NoStick -p "$START" -H 255 -S 63 "${LOOP}p2"
 echo "Copying Windows onto it (several minutes)..."
 wimlib-imagex apply "$WIM" "$IDX" "${LOOP}p2" 2>&1 | tail -2
 echo "Taking Windows' boot manager out of the same image..."
