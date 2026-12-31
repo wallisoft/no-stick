@@ -1,4 +1,4 @@
-# No-Stick OS (experiment, parked 31 Dec)
+# No-Stick OS (preview)
 
 A minimal Debian live image that starts straight into a full-screen No-Stick page. It boots from an
 image file on a Windows or Linux drive, from No-Stick's own menu. Not part of any release.
