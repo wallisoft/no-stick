@@ -17,9 +17,14 @@
 # content before showing it, so Height below is only a floor). The info bar and the Delete button are both docked to
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
-Title=No-Stick 0.9.0
+Title=No-Stick
+Version=0.9.0
+AppBar=true
+Terms=https://tiny-web.uk/terms.php
+About=Start anything on this PC. No USB stick. https://no-stick.uk
+UpdateFrom=github:wallisoft/no-stick
 Width=1360
-Height=730
+Height=706
 Resizable=false
 OnOpened=Load
 
@@ -61,6 +66,61 @@ Height=39
 Margin=0,10,0,0
 OnClick=DeleteItem
 FontSize=13
+
+@StackPanel MenuButtons
+Parent=SideDock
+DockPanel.Dock=Top
+Spacing=5
+IsVisible=false
+
+@TextBlock MenuEditLabel
+Parent=MenuButtons
+Text=BOOT MENU EDITOR
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+
+@Button btnMUp
+Parent=MenuButtons
+Content=Move up
+FontSize=13
+OnClick=MenuUp
+
+@Button btnMDown
+Parent=MenuButtons
+Content=Move down
+FontSize=13
+OnClick=MenuDown
+
+@Button btnMRename
+Parent=MenuButtons
+Content=Rename...
+FontSize=13
+OnClick=MenuRename
+
+@Button btnMHide
+Parent=MenuButtons
+Content=Hide or show
+FontSize=13
+OnClick=MenuHide
+
+@Button btnMDefault
+Parent=MenuButtons
+Content=Start by default
+FontSize=13
+OnClick=MenuDefault
+
+@Button btnMTimeout
+Parent=MenuButtons
+Content=Auto-boot...
+FontSize=13
+OnClick=SetTimeout
+
+@Button btnMRepair
+Parent=MenuButtons
+Content=Repair boot
+FontSize=13
+OnClick=RepairBoot
 
 @StackPanel Buttons
 Parent=SideDock
@@ -206,8 +266,20 @@ BorderThickness=1,1,1,1
 Padding=10,0
 Margin=0,6,0,0
 
-@TextBlock statusText
+@DockPanel StatusDock
 Parent=StatusWrap
+
+@Button btnGear
+Parent=StatusDock
+DockPanel.Dock=Right
+Content=⚙
+Width=40
+FontSize=16
+ToolTip=Settings
+OnClick=Configure
+
+@TextBlock statusText
+Parent=StatusDock
 Text=Loading...
 Foreground=#4B5563
 FontSize=14
@@ -256,6 +328,7 @@ FontFamily=monospace
 Parent=Main
 Background=#FFFFFF
 Accent=#2563EB
+SelectionChanged=TabPicked
 FontSize=13
 
 @TabPage pLibrary
@@ -268,24 +341,25 @@ Header=Boot menu
 
 @ScrollViewer menuScroll
 Parent=pMenu
+Background=#0D1320
 Canvas.Left=0
 Canvas.Top=0
 Width=1046
-Height=540
+Height=516
 Anchor=Top,Bottom,Left,Right
 Background=White
 HorizontalScrollBarVisibility=Disabled
 
 @StackPanel menuRows
 Parent=menuScroll
-Background=White
+Background=#0D1320
 
 @ScrollViewer libScroll
 Parent=pLibrary
 Canvas.Left=0
 Canvas.Top=0
 Width=1046
-Height=540
+Height=516
 Anchor=Top,Bottom,Left,Right
 Background=White
 BorderBrush=#9CA3AF
@@ -298,6 +372,23 @@ Background=White
 Spacing=0
 
 # right-click menu for a library row (opened from RowPressed)
+@ContextMenu cfgMenu
+
+@MenuItem miCfgSsh
+Parent=cfgMenu
+Text=Remote access (SSH)...
+OnClick=CfgSsh
+
+@MenuItem miCfgKato
+Parent=cfgMenu
+Text=Kato: share a keyboard and mouse...
+OnClick=CfgKato
+
+@MenuItem miCfgShell
+Parent=cfgMenu
+Text=Open a shell
+OnClick=CfgShell
+
 @ContextMenu libMenu
 
 @MenuItem miShow
@@ -614,32 +705,54 @@ if #LIBRARY == 0 then
     Vml("SetProperty", "tx0", "Foreground", "#6B7280")
     Vml("SetProperty", "tx0", "Text", "Nothing yet - download a distro or add an ISO to begin.")
 end
--- the Boot menu tab: the menu as it will appear, top to bottom
+-- the Boot menu tab: the menu as it will appear, in the boot menu's own colours. Click a line to choose it.
 Vml("ClearChildren", "menuRows")
+NS_MENU = {}
 do
-    local lines = NS_OS and run("nostick-lib menu 2>/dev/null | grep -E '^ *(menuentry|submenu) '") or ""
-    local k = 0
+    local function text(name, parent, t, size, colour, weight, margin)
+        Vml("CreateControl", "TextBlock", name, parent)
+        Vml("SetProperty", name, "Text", t)
+        Vml("SetProperty", name, "FontSize", tostring(size))
+        Vml("SetProperty", name, "Foreground", colour)
+        if weight then Vml("SetProperty", name, "FontWeight", weight) end
+        if margin then Vml("SetProperty", name, "Margin", margin) end
+    end
+    text("mhead1", "menuRows", "No-Stick", 30, "#FFFFFF", "Bold", "60,26,10,0")
+    text("mhead2", "menuRows", "Start anything on this PC. No USB stick.", 13, "#9FB0C3", nil, "60,2,10,18")
+    local lines = NS_OS and run("nostick-lib lines 2>/dev/null") or ""
     for line in (lines .. "\n"):gmatch("([^\n]+)") do
-        local ind, what, title, id = line:match('^(%s*)(%a+) "([^"]*)"'), nil, nil, nil
-        ind, what, title = line:match('^(%s*)(%a+) "([^"]*)"')
-        id = line:match('%-%-id "([^"]*)"') or ""
-        if title then
-            local name = "mrow" .. k; k = k + 1
-            Vml("CreateControl", "TextBlock", name, "menuRows")
-            Vml("SetProperty", name, "FontFamily", "monospace")
-            Vml("SetProperty", name, "FontSize", "14")
-            Vml("SetProperty", name, "Margin", "10,4,10,4")
-            local mark = (id ~= "" and id == NS_DEFAULT) and "   <- starts by default" or ""
-            Vml("SetProperty", name, "Text", ((ind or "") ~= "" and "        " or "") .. title .. mark)
-            if what == "submenu" then Vml("SetProperty", name, "FontWeight", "Bold") end
+        local level, id, title, flags = line:match("^(%d)|([^|]*)|([^|]*)|(.*)$")
+        if level then
+            NS_MENU[#NS_MENU + 1] = {level = tonumber(level), id = id, title = title, flags = flags,
+                hidden = flags:find("hidden") ~= nil, isdefault = flags:find("default") ~= nil,
+                fixed = (id == "" or flags:find("submenu") ~= nil)}
         end
     end
-    if k == 0 then
-        Vml("CreateControl", "TextBlock", "mrow0", "menuRows")
-        Vml("SetProperty", "mrow0", "Margin", "10,8,10,8")
-        Vml("SetProperty", "mrow0", "Foreground", "#6B7280")
-        Vml("SetProperty", "mrow0", "Text", NS_OS and "The boot menu is empty." or "The boot menu view is shown inside the No-Stick OS for now.")
+    if NS_MSELID then
+        NS_MSEL = nil
+        for i, m in ipairs(NS_MENU) do if m.id == NS_MSELID and m.id ~= "" then NS_MSEL = i end end
     end
+    for i, m in ipairs(NS_MENU) do
+        local sel = (NS_MSEL == i)
+        local row, tx = "mrow" .. i, "mtx" .. i
+        Vml("CreateControl", "Border", row, "menuRows")
+        Vml("SetProperty", row, "Margin", (m.level > 0) and "100,2,60,2" or "60,2,60,2")
+        Vml("SetProperty", row, "Padding", "12,7,12,7")
+        Vml("SetProperty", row, "Background", sel and "#F5A623" or "#0D1320")
+        Vml("SetEvent", row, "OnPointerPressed", "MenuRowPressed")
+        local label = m.title .. (m.hidden and "      (hidden)" or "") .. (m.isdefault and "      (starts by default)" or "")
+        local colour = sel and "#0D1320" or (m.hidden and "#5F7084" or ((m.flags:find("submenu") or m.id == "") and "#9FB0C3" or "#C8D3DF"))
+        text(tx, row, label, 17, colour, nil, nil)
+    end
+    if #NS_MENU == 0 then
+        text("mtx0", "menuRows", NS_OS and "The boot menu is empty." or "The boot menu editor works inside the No-Stick OS for now.", 14, "#9FB0C3", nil, "60,8,10,8")
+    end
+    local m = NS_MSEL and NS_MENU[NS_MSEL]
+    local can = (NS_OS and m and not m.fixed) and "true" or "false"
+    for _, b in ipairs({"btnMUp", "btnMDown", "btnMRename", "btnMHide", "btnMDefault"}) do Vml("SetProperty", b, "IsEnabled", can) end
+    Vml("SetProperty", "btnMTimeout", "Content", (NS_TIMEOUT and NS_TIMEOUT > 0) and ("Auto-boot: " .. NS_TIMEOUT .. "s") or "Auto-boot: off")
+    Vml("SetProperty", "btnMTimeout", "IsEnabled", NS_OS and "true" or "false")
+    Vml("SetProperty", "btnMRepair", "IsEnabled", NS_OS and "true" or "false")
 end
 if not NS_SEL or NS_SEL >= #LIBRARY then NS_SEL = -1 end
 Vml("SetStatusText", #LIBRARY .. " item(s)     orange = in the boot menu     green = the default     right-click a row for more")
@@ -1744,4 +1857,115 @@ if item.inmenu then
 end
 Vml("SetStatusText", "Deleted " .. item.name)
 Vml("RunScript", "Load")
+LUA
+
+@Script TabPicked
+Interpreter=lua
+<<LUA
+-- the button column follows the tab: the library's buttons, or the menu editor's
+local onmenu = (tonumber(Vml("GetProperty", "libTabs", "SelectedIndex")) or 0) == 1
+Vml("SetProperty", "Buttons", "IsVisible", onmenu and "false" or "true")
+Vml("SetProperty", "btnDelete", "IsVisible", onmenu and "false" or "true")
+Vml("SetProperty", "MenuButtons", "IsVisible", onmenu and "true" or "false")
+LUA
+
+@Script MenuRowPressed
+Interpreter=lua
+<<LUA
+local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
+if not n or not NS_MENU or not NS_MENU[n] then return end
+NS_MSEL = n; NS_MSELID = NS_MENU[n].id
+Vml("RunScript", "Load")
+LUA
+
+@Script MenuUp
+Interpreter=lua
+<<LUA
+local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
+if not NS_OS or not m or m.fixed then return end
+Vml("Shell", "nostick-lib move '" .. m.id .. "' up >/dev/null; nostick-lib write")
+Vml("RunScript", "Load")
+LUA
+
+@Script MenuDown
+Interpreter=lua
+<<LUA
+local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
+if not NS_OS or not m or m.fixed then return end
+Vml("Shell", "nostick-lib move '" .. m.id .. "' down >/dev/null; nostick-lib write")
+Vml("RunScript", "Load")
+LUA
+
+@Script MenuRename
+Interpreter=lua
+<<LUA
+local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
+if not NS_OS or not m or m.fixed then return end
+local t = Vml("PromptDialog", "Rename", "The name to show in the boot menu (leave empty to go back to its own name):", m.title)
+if t == nil then return end
+t = t:gsub("['\"|\\$`]", "")
+Vml("Shell", "nostick-lib rename '" .. m.id .. "' '" .. t .. "' >/dev/null; nostick-lib write")
+Vml("RunScript", "Load")
+LUA
+
+@Script MenuHide
+Interpreter=lua
+<<LUA
+local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
+if not NS_OS or not m or m.fixed then return end
+Vml("Shell", "nostick-lib " .. (m.hidden and "show" or "hide") .. " '" .. m.id .. "' >/dev/null; nostick-lib write")
+Vml("RunScript", "Load")
+LUA
+
+@Script MenuDefault
+Interpreter=lua
+<<LUA
+local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
+if not NS_OS or not m or m.fixed then return end
+if m.hidden then return Vml("InfoDialog", "A hidden line can't start by default. Show it first.", "Start by default") end
+Vml("Shell", "nostick-lib default '" .. (m.isdefault and "" or m.id) .. "' >/dev/null; nostick-lib write")
+Vml("RunScript", "Load")
+LUA
+
+@Script Configure
+Interpreter=lua
+<<LUA
+Vml("ShowContextMenu", "cfgMenu")
+LUA
+
+@Script CfgSsh
+Interpreter=lua
+<<LUA
+if not NS_OS then return Vml("InfoDialog", "On your own system, turn remote access on in its own settings. This switch is for the No-Stick OS.", "Remote access") end
+if Vml("Shell", "command -v sshd >/dev/null 2>&1 && echo yes"):match("yes") == nil then
+    return Vml("InfoDialog", "This build of the No-Stick OS has no SSH server in it.", "Remote access")
+end
+local on = Vml("Shell", "systemctl is-active ssh 2>/dev/null"):match("^active") ~= nil
+local ip = (Vml("Shell", "hostname -I 2>/dev/null") or ""):gsub("%s+$", "")
+if on then
+    if Vml("ConfirmDialog", "Remote access is ON.\n\nThis PC's address: " .. (ip ~= "" and ip or "no network") .. "\n\nTurn it off?", "Remote access") == "true" then
+        Vml("Shell", "systemctl stop ssh ssh.socket 2>/dev/null")
+    end
+    return
+end
+if Vml("ConfirmDialog", "Turn remote access on?\n\nSomeone on your network who has the password shown next will be able to sign in to this PC as its administrator, until it is restarted.", "Remote access") ~= "true" then return end
+local pw = (Vml("Shell", "tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | head -c 10") or ""):gsub("%s+", "")
+if #pw < 10 then return Vml("InfoDialog", "A password could not be made, so remote access stays off.", "Remote access") end
+Vml("Shell", "printf 'PasswordAuthentication yes\\nPermitRootLogin yes\\n' > /etc/ssh/sshd_config.d/zz-nostick-session.conf; echo 'root:" .. pw .. "' | chpasswd; systemctl restart ssh")
+Vml("InfoDialog", "Remote access is on until this PC restarts.\n\n    ssh root@" .. (ip ~= "" and ip or "THIS-PC") .. "\n    password:  " .. pw .. "\n\nThe password is shown only here.", "Remote access")
+LUA
+
+@Script CfgKato
+Interpreter=lua
+<<LUA
+Vml("InfoDialog", "Not built yet.\n\nKato installs as an ordinary user with a desktop tray, and the No-Stick OS has neither, so it needs its own way of running here.", "Kato")
+LUA
+
+@Script CfgShell
+Interpreter=lua
+<<LUA
+if Vml("Shell", "command -v xterm >/dev/null 2>&1 && echo yes"):match("yes") == nil then
+    return Vml("InfoDialog", "There is no terminal in this build.", "Shell")
+end
+Vml("Shell", "nohup setsid xterm -fa 'DejaVu Sans Mono' -fs 13 -bg '#0D1320' -fg '#C8D3DF' -geometry 110x32 >/dev/null 2>&1 &")
 LUA

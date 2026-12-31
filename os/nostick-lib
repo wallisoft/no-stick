@@ -4,6 +4,8 @@
 #   nostick-lib menu            print the boot menu that scan + menu.conf give
 #   nostick-lib write           back up the menu on the boot partition, then write the new one
 #   nostick-lib hide ID | show ID | default [ID] | timeout SECONDS     the menu editor's choices (menu.conf)
+#   nostick-lib lines           the menu as the editor shows it (LEVEL|ID|TITLE|FLAGS)
+#   nostick-lib rename ID [TITLE] | move ID up|down      rename a line, or move it within its part of the menu
 #   nostick-lib next [ID]       start ID once at the next restart (no ID = cancel)
 # Drives are opened read-only. Only `write` changes anything, and only \EFI\NoStick\nostick.cfg.
 # KIND: win (a Windows with its own folder on the boot partition), efi (an installed system's loader),
@@ -98,6 +100,22 @@ scan() {
     done
 }
 
+# which part of the menu an item belongs to
+GK='function gk(k,e){ if(k=="efi"||(k=="win"&&e=="")) return "top"; if(k=="win") return "winvhd"; if(k=="img") return "img"; if(k=="iso"&&e!="nostick") return "iso"; if(k=="iso") return "admin"; return "none" }'
+
+loadconf() {   # a copy of menu.conf from the boot partition (empty if there is none yet)
+    CONF=$M/menu.conf; : > $CONF
+    E=$(esp_dev) || return 0
+    mount -t vfat -o ro /dev/$E $M/esp; cat $M/esp/EFI/NoStick/menu.conf 2>/dev/null | tr -d '\r' > $CONF; umount $M/esp
+}
+
+ordered() {   # scan lines in, the same lines out with the user's titles and in the user's order
+    awk -F'|' -v OFS='|' -v conf="$CONF" 'BEGIN { while ((getline l < conf) > 0) {
+            if (l ~ /^order=/) { n++; ord[substr(l,7)] = n }
+            else if (l ~ /^title=/) { x = substr(l,7); i = index(x,"|"); if (i) t[substr(x,1,i-1)] = substr(x,i+1) } } }
+        { if ($2 in t) $3 = t[$2]; r = ($2 in ord) ? ord[$2] : 100000 + NR; print r "\t" $0 }' | sort -n -s -k1,1 | cut -f2-
+}
+
 conf() { [ -f "$CONF" ] && sed -n "s/^$1=//p" "$CONF" | tr -d '\r'; }
 hidden() { conf hide | grep -qxF "$1"; }
 
@@ -136,8 +154,7 @@ group() {   # $1 = scan file, $2 = awk test on the fields, $3 = submenu title (e
 }
 
 menu() {
-    S=$M/scan.txt; scan > $S
-    CONF=""; E=$(esp_dev) && { mount -t vfat -o ro /dev/$E $M/esp; cp $M/esp/EFI/NoStick/menu.conf $M/menu.conf 2>/dev/null && CONF=$M/menu.conf; umount $M/esp; }
+    loadconf; S=$M/scan.txt; scan | ordered > $S
     t=$(conf timeout | head -1); d=$(conf default | head -1)
     [ -n "$d" ] && d=$(menupath $S "$d")
     cat <<HEAD
@@ -185,8 +202,7 @@ insmod loopback
 insmod iso9660
 
 HEAD
-    group $S '$1=="win" && $7==""' ""
-    group $S '$1=="efi"' ""
+    group $S '$1=="efi" || ($1=="win" && $7=="")' ""
     group $S '$1=="win" && $7!=""' "Windows virtual disks" "sub:winvhd"
     group $S '$1=="img"' "Linux virtual disks" "sub:img"
     group $S '$1=="iso" && $7!="nostick"' "ISOs" "sub:iso"
@@ -194,7 +210,38 @@ HEAD
     printf 'menuentry "Restart" { reboot }\nmenuentry "Power off" { halt }\n'
 }
 
-setconf() {   # $1 = hide|show|default|timeout, $2 = value
+lines() {   # the menu as the editor shows it:  LEVEL|ID|TITLE|FLAGS   (hidden items included, flagged)
+    loadconf; S=$M/scan.txt; scan | ordered > $S; d=$(conf default | head -1)
+    emit() {
+        awk -F'|' "$1" $S | while IFS='|' read KIND ID TITLE DEV WHERE STATE EXTRA; do
+            [ "$STATE" = ready ] || continue
+            f=""; hidden "$ID" && f="hidden"; [ "$ID" = "$d" ] && f="$f default"
+            echo "$2|$ID|$TITLE|$f"
+        done
+    }
+    emit '$1=="efi" || ($1=="win" && $7=="")' 0
+    c=$(emit '$1=="win" && $7!=""' 1); [ -n "$c" ] && { echo "0|sub:winvhd|Windows virtual disks  >|submenu"; echo "$c"; }
+    c=$(emit '$1=="img"' 1);           [ -n "$c" ] && { echo "0|sub:img|Linux virtual disks  >|submenu"; echo "$c"; }
+    c=$(emit '$1=="iso" && $7!="nostick"' 1); [ -n "$c" ] && { echo "0|sub:iso|ISOs  >|submenu"; echo "$c"; }
+    emit '$1=="iso" && $7=="nostick"' 0 | awk -F'|' -v OFS='|' '{ $3="No-Stick admin"; print }'
+    echo "0||Restart|fixed"; echo "0||Power off|fixed"
+}
+
+domove() {   # $1 = ID, $2 = up|down : swap it with its neighbour in the same part of the menu
+    loadconf; S=$M/scan.txt; scan | ordered > $S
+    key=$(awk -F'|' -v id="$1" "$GK"' $2==id { print gk($1,$7) }' $S | head -1)
+    [ -n "$key" ] || { echo "That item was not found."; exit 1; }
+    awk -F'|' -v k="$key" "$GK"' gk($1,$7)==k { print $2 }' $S > $M/ids.txt
+    awk -v id="$1" -v d="$2" '{ a[NR]=$0 } END { for (i=1;i<=NR;i++) if (a[i]==id) p=i; if (p) { q=(d=="up")?p-1:p+1; if (q>=1 && q<=NR) { t=a[p]; a[p]=a[q]; a[q]=t } } for (i=1;i<=NR;i++) print a[i] }' $M/ids.txt > $M/new.txt
+    E=$(esp_dev) || exit 1
+    mount -t vfat -o rw /dev/$E $M/esp; f=$M/esp/EFI/NoStick/menu.conf; touch $f
+    tr -d '\r' < $f > $M/c.tmp
+    while read i; do grep -vxF "order=$i" $M/c.tmp > $M/c2.tmp; cat $M/c2.tmp > $M/c.tmp; done < $M/ids.txt
+    while read i; do echo "order=$i" >> $M/c.tmp; done < $M/new.txt
+    cat $M/c.tmp > $f; sync; umount $M/esp
+}
+
+setconf() {   # $1 = hide|show|default|timeout|title, $2 = value
     E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
     mount -t vfat -o rw /dev/$E $M/esp; f=$M/esp/EFI/NoStick/menu.conf; touch $f
     case "$1" in
@@ -202,6 +249,7 @@ setconf() {   # $1 = hide|show|default|timeout, $2 = value
         show)    grep -vxF "hide=$2" $f > $M/c.tmp; cat $M/c.tmp > $f ;;
         default) grep -v '^default=' $f > $M/c.tmp; cat $M/c.tmp > $f; [ -n "$2" ] && echo "default=$2" >> $f ;;
         timeout) grep -v '^timeout=' $f > $M/c.tmp; cat $M/c.tmp > $f; echo "timeout=$2" >> $f ;;
+        title)   t=$(printf '%s' "$3" | tr -d '"|\\$`'); grep -vF "title=$2|" $f > $M/c.tmp; cat $M/c.tmp > $f; [ -n "$t" ] && echo "title=$2|$t" >> $f ;;
     esac
     sync; cat $f; umount $M/esp
 }
@@ -226,9 +274,12 @@ setnext() {   # $1 = ID to start once at the next restart (empty = cancel)
 }
 
 case "$1" in
-    scan) scan ;;
+    scan) loadconf; scan | ordered ;;
     menu) menu ;;
-    conf) E=$(esp_dev) && { mount -t vfat -o ro /dev/$E $M/esp; cat $M/esp/EFI/NoStick/menu.conf 2>/dev/null; umount $M/esp; } ;;
+    lines) lines ;;
+    rename) setconf title "$2" "$3" ;;
+    move) domove "$2" "$3" ;;
+    conf) loadconf; cat $CONF ;;
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;
     write)
@@ -241,5 +292,5 @@ case "$1" in
         [ -f $M/esp/EFI/NoStick/grubenv ] || envblock $M/esp/EFI/NoStick/grubenv ""
         cp $M/new.cfg $M/esp/EFI/NoStick/nostick.cfg; sync; umount $M/esp
         echo "Menu written ($(grep -c 'menuentry' $M/new.cfg) lines). The previous one is kept beside it." ;;
-    *) echo "usage: nostick-lib scan | menu | write | conf | hide ID | show ID | default [ID] | timeout SECONDS"; exit 2 ;;
+    *) echo "usage: nostick-lib scan | lines | menu | write | conf | hide ID | show ID | default [ID] | timeout SECONDS | rename ID [TITLE] | move ID up|down | next [ID]"; exit 2 ;;
 esac
