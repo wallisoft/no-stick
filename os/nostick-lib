@@ -131,9 +131,9 @@ ordered() {   # scan lines in, the same lines out with the user's titles and in 
         { if ($2 in t) $3 = t[$2]; r = ($2 in ord) ? ord[$2] : 100000 + NR; print r "\t" $0 }' | sort -n -s -k1,1 | cut -f2-
 }
 
-parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT   (a read-only look)
+parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED   (a read-only look)
     lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"$4"|"$5}' | while IFS='|' read n size fs label; do
-        what=""
+        what=""; used=""
         case "$fs" in ntfs) o="-t ntfs3 -o ro" ;; ext4) o="-t ext4 -o ro,noload" ;; vfat) o="-t vfat -o ro" ;; *) o="" ;; esac
         if [ -n "$o" ]; then
             m=$M/part; mkdir -p $m
@@ -142,12 +142,13 @@ parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT   (a read-o
                 [ -d $m/Windows/System32 ] && what="Windows"
                 [ -f $m/etc/os-release ] && what=$(. $m/etc/os-release; echo "$PRETTY_NAME")
                 [ -d $m/NoStick ] && what="${what:+$what, }No-Stick library"
+                used=$(df -h --output=used $m 2>/dev/null | tail -1 | tr -d ' ')
                 umount $m 2>/dev/null || umount -l $m
             fi
         fi
         [ -z "$fs" ] && what="no filesystem"
         [ "$fs" = swap ] && what="Linux swap"
-        echo "$n|$size|${fs:-none}|$label|$what"
+        echo "$n|$size|${fs:-none}|$label|$what|$used"
     done
 }
 
@@ -370,6 +371,17 @@ osconf() {   # get KEY | set KEY VALUE : the No-Stick OS's own few settings, kep
     esac
 }
 
+original() {   # put Windows' own boot manager first in the firmware's start order again; No-Stick's files stay
+    command -v efibootmgr >/dev/null 2>&1 || { echo "This image cannot change the firmware's start order. In Windows, as administrator:  bcdedit /set \"{fwbootmgr}\" displayorder \"{bootmgr}\" /addfirst"; exit 1; }
+    mountpoint -q /sys/firmware/efi/efivars 2>/dev/null || mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
+    w=$(efibootmgr | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} *Windows Boot Manager.*/\1/p' | head -1)
+    [ -n "$w" ] || { echo "Windows' own boot entry was not found in the firmware, so nothing was changed."; exit 1; }
+    o=$(efibootmgr | sed -n 's/^BootOrder: //p')
+    rest=$(echo "$o" | tr ',' '\n' | grep -vix "$w" | tr '\n' ',' | sed 's/,$//')
+    efibootmgr -o "$w${rest:+,$rest}" >/dev/null || { echo "The firmware refused the change."; exit 1; }
+    echo "Done. This PC starts Windows directly again. No-Stick is still in the firmware's own boot list and its files are untouched."
+}
+
 appver() { sed -n 's/^Version=//p' "$1" 2>/dev/null | head -1; }
 newer() {   # is version $1 newer than $2 ?
     [ -n "$1" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
@@ -408,6 +420,7 @@ case "$1" in
     conf) loadconf; cat $CONF ;;
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;
+    original) original ;;
     write)
         E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
         menu > $M/new.cfg

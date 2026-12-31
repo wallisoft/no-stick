@@ -11,7 +11,7 @@ echo "deb http://deb.debian.org/debian trixie main non-free-firmware" | sudo tee
 sudo chroot $R env DEBIAN_FRONTEND=noninteractive apt-get update -q 2>&1 | tail -1
 sudo chroot $R env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
   firmware-amd-graphics firmware-intel-graphics firmware-realtek xserver-xorg-video-fbdev \
-  openssh-server systemd-resolved 2>&1 | grep -E '^E:|upgraded,' | tail -3
+  openssh-server systemd-resolved efibootmgr 2>&1 | grep -E '^E:|upgraded,' | tail -3
 sudo tee $R/etc/systemd/network/20-wired.network >/dev/null <<'S'
 [Match]
 Type=ether

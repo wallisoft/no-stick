@@ -161,9 +161,15 @@ OnClick=SetTimeout
 
 @Button btnMRepair
 Parent=MenuButtons
-Content=Repair boot
+Content=Install boot menu
 FontSize=13
 OnClick=MenuRepair
+
+@Button btnMRestore
+Parent=MenuButtons
+Content=Restore original boot
+FontSize=13
+OnClick=MenuRestore
 
 @StackPanel Buttons
 Parent=SideDock
@@ -818,22 +824,40 @@ end
 Vml("ClearChildren", "partRows")
 NS_PARTS = {}
 do
-    local out = NS_OS and run("nostick-lib parts 2>/dev/null")
-        or run([[lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"($4==""?"none":$4)"|"$5"|"}']])
-    for line in (out .. "\n"):gmatch("([^\n]+)") do
-        local n, size, fs, label, what = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.*)$")
-        if n then NS_PARTS[#NS_PARTS + 1] = {name = n, size = size, fs = fs, label = label, what = what} end
+    if NS_OS then
+        for line in (run("nostick-lib parts 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
+            local n, size, fs, label, what, used = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
+            if n then NS_PARTS[#NS_PARTS + 1] = {name = n, size = size, fs = fs, label = label, what = what, used = used or ""} end
+        end
+    else
+        for line in (run("lsblk -Pno NAME,TYPE,SIZE,FSTYPE,LABEL,FSUSED,MOUNTPOINT 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
+            local f = {}
+            for k, v in line:gmatch('(%u+)="([^"]*)"') do f[k] = v end
+            if f.TYPE == "part" then
+                local what = (f.MOUNTPOINT ~= "" and f.MOUNTPOINT) and ((f.MOUNTPOINT == "[SWAP]") and "Linux swap" or ("in use at " .. f.MOUNTPOINT)) or ""
+                NS_PARTS[#NS_PARTS + 1] = {name = f.NAME, size = f.SIZE, fs = (f.FSTYPE ~= "" and f.FSTYPE or "none"), label = f.LABEL or "", what = what, used = f.FSUSED or ""}
+            end
+        end
     end
+    local fmt = "%-12s %8s %8s   %-7s %-16s %s"
+    Vml("CreateControl", "Border", "prow0", "partRows")
+    Vml("SetProperty", "prow0", "Padding", "8,6,8,6")
+    Vml("SetProperty", "prow0", "Background", "#E5E7EB")
+    Vml("CreateControl", "TextBlock", "ptx0", "prow0")
+    Vml("SetProperty", "ptx0", "FontFamily", "monospace")
+    Vml("SetProperty", "ptx0", "FontSize", "14")
+    Vml("SetProperty", "ptx0", "FontWeight", "Bold")
+    Vml("SetProperty", "ptx0", "Text", string.format(fmt, "Partition", "Size", "Used", "Format", "Label", "What is on it"))
     for i, pt in ipairs(NS_PARTS) do
         local row, tx = "prow" .. i, "ptx" .. i
         Vml("CreateControl", "Border", row, "partRows")
-        Vml("SetProperty", row, "Padding", "8,5,8,5")
-        Vml("SetProperty", row, "Background", (NS_PSEL == i) and "#DBEAFE" or "#FFFFFF")
+        Vml("SetProperty", row, "Padding", "8,6,8,6")
+        Vml("SetProperty", row, "Background", (NS_PSEL == i) and "#DBEAFE" or ((i % 2 == 0) and "#F3F4F6" or "#FFFFFF"))
         Vml("SetEvent", row, "OnPointerPressed", "PartRowPressed")
         Vml("CreateControl", "TextBlock", tx, row)
         Vml("SetProperty", tx, "FontFamily", "monospace")
         Vml("SetProperty", tx, "FontSize", "14")
-        Vml("SetProperty", tx, "Text", string.format("%-12s %8s  %-6s %-14s %s", pt.name, pt.size, pt.fs, pt.label, pt.what))
+        Vml("SetProperty", tx, "Text", string.format(fmt, pt.name, pt.size, (pt.used ~= "" and pt.used or "-"), pt.fs:sub(1, 7), pt.label:sub(1, 16), pt.what))
     end
     local can = (NS_PSEL and NS_PARTS[NS_PSEL]) and "true" or "false"
     for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", can) end
@@ -890,6 +914,10 @@ do
     Vml("SetProperty", "btnMAdd", "IsEnabled", "true")
     Vml("SetProperty", "btnMTimeout", "IsEnabled", "true")
     Vml("SetProperty", "btnMRepair", "IsEnabled", "true")
+    -- "Install" until No-Stick's menu is in place, "Rebuild" after; "Restore original boot" only when there is something to undo
+    local hooked = NS_OS or run("test -e /etc/grub.d/40_nostick && echo yes") == "yes"
+    Vml("SetProperty", "btnMRepair", "Content", hooked and "Rebuild boot menu" or "Install boot menu")
+    Vml("SetProperty", "btnMRestore", "IsEnabled", hooked and "true" or "false")
 end
 if not NS_SEL or NS_SEL >= #LIBRARY then NS_SEL = -1 end
 Vml("SetStatusText", #LIBRARY .. " item(s)     orange = in the boot menu     green = the default     right-click a row for more")
@@ -2056,7 +2084,7 @@ Interpreter=lua
 local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
 if not n or not NS_PARTS or not NS_PARTS[n] then return end
 NS_PSEL = n
-for i = 1, #NS_PARTS do Vml("SetProperty", "prow" .. i, "Background", (i == n) and "#DBEAFE" or "#FFFFFF") end
+for i = 1, #NS_PARTS do Vml("SetProperty", "prow" .. i, "Background", (i == n) and "#DBEAFE" or ((i % 2 == 0) and "#F3F4F6" or "#FFFFFF")) end
 for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", "true") end
 Vml("SetStatusText", "/dev/" .. NS_PARTS[n].name .. "     " .. NS_PARTS[n].size .. "     " .. NS_PARTS[n].what)
 LUA
@@ -2178,6 +2206,18 @@ Interpreter=lua
 -- rebuild the No-Stick menu from what is there
 if NS_OS then return Vml("RunScript", "RepairBoot") end
 ns_job{title = "Rebuilding the boot menu", name = "the boot menu"}
+LUA
+
+@Script MenuRestore
+Interpreter=lua
+<<LUA
+-- back to how the PC started before No-Stick. Nothing in the library is touched.
+if not NS_OS then return Vml("RunScript", "UnhookMenu") end
+if Vml("ConfirmDialog", "Make this PC start Windows directly again, as it did before No-Stick?\n\n" ..
+       "No-Stick's files and your disks stay where they are, and No-Stick stays in the firmware's own boot list " ..
+       "(usually F7 or F12 at power-on), so you can still reach it.", "Restore original boot") ~= "true" then return end
+local out = Vml("Shell", "nostick-lib original 2>&1")
+Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Restore original boot")
 LUA
 
 @Script Configure
