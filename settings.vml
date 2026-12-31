@@ -1,0 +1,349 @@
+# No-Stick settings: one window for the things that are about this PC rather than the library.
+# Inside the No-Stick OS it controls the OS itself (remote access, Kato, keyboard, a shell, restart, power off).
+# On your own system those belong to the system, so most rows say so.
+@Window Settings
+Title=Settings
+Width=760
+Height=560
+Resizable=false
+OnOpened=SetLoad
+
+@DockPanel SetRoot
+Parent=Settings
+
+@Border SetHeader
+Parent=SetRoot
+DockPanel.Dock=Top
+Height=54
+Background=#1E3A8A
+Padding=18,0
+
+@TextBlock SetTitle
+Parent=SetHeader
+Text=Settings
+FontSize=23
+FontWeight=Bold
+Foreground=White
+VerticalAlignment=Center
+
+@Border SetFoot
+Parent=SetRoot
+DockPanel.Dock=Bottom
+Height=64
+Background=#F3F4F6
+Padding=18,12,18,12
+
+@DockPanel SetFootDock
+Parent=SetFoot
+
+@Button btnSetClose
+Parent=SetFootDock
+DockPanel.Dock=Right
+Content=Close
+Width=110
+FontSize=13
+OnClick=SetClose
+
+@Button btnSetPower
+Parent=SetFootDock
+DockPanel.Dock=Left
+Content=Power off
+Width=130
+FontSize=13
+OnClick=SetPower
+
+@Button btnSetRestart
+Parent=SetFootDock
+DockPanel.Dock=Left
+Content=Restart
+Width=130
+FontSize=13
+Margin=8,0,0,0
+OnClick=SetRestart
+
+@TextBlock SetFootPad
+Parent=SetFootDock
+Text=
+
+@StackPanel SetBody
+Parent=SetRoot
+Margin=18,14,18,10
+Spacing=12
+
+@TextBlock lblSys
+Parent=SetBody
+Text=THIS SYSTEM
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+
+@TextBlock txtSys
+Parent=SetBody
+Text=...
+FontSize=14
+Foreground=#111827
+
+@TextBlock lblSsh
+Parent=SetBody
+Text=REMOTE ACCESS (SSH)
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+
+@DockPanel rowSsh
+Parent=SetBody
+
+@Button btnSsh
+Parent=rowSsh
+DockPanel.Dock=Right
+Content=Turn on...
+Width=170
+FontSize=13
+OnClick=SetSsh
+
+@TextBlock txtSsh
+Parent=rowSsh
+Text=...
+FontSize=14
+Foreground=#111827
+VerticalAlignment=Center
+
+@TextBlock lblKato
+Parent=SetBody
+Text=KATO: SHARE A KEYBOARD AND MOUSE
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+
+@DockPanel rowKato
+Parent=SetBody
+
+@Button btnKatoForget
+Parent=rowKato
+DockPanel.Dock=Right
+Content=Forget
+Width=100
+FontSize=13
+Margin=8,0,0,0
+OnClick=SetKatoForget
+
+@Button btnKato
+Parent=rowKato
+DockPanel.Dock=Right
+Content=Set up...
+Width=170
+FontSize=13
+OnClick=SetKato
+
+@TextBlock txtKato
+Parent=rowKato
+Text=...
+FontSize=14
+Foreground=#111827
+VerticalAlignment=Center
+
+@TextBlock lblKb
+Parent=SetBody
+Text=KEYBOARD
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+
+@DockPanel rowKb
+Parent=SetBody
+
+@Button btnKb
+Parent=rowKb
+DockPanel.Dock=Right
+Content=Change...
+Width=170
+FontSize=13
+OnClick=SetKeyboard
+
+@TextBlock txtKb
+Parent=rowKb
+Text=...
+FontSize=14
+Foreground=#111827
+VerticalAlignment=Center
+
+@TextBlock lblTools
+Parent=SetBody
+Text=TOOLS
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+
+@DockPanel rowTools
+Parent=SetBody
+
+@Button btnShell
+Parent=rowTools
+DockPanel.Dock=Right
+Content=Open a shell
+Width=170
+FontSize=13
+OnClick=SetShell
+
+@TextBlock txtTools
+Parent=rowTools
+Text=A terminal with full control of this PC. Close it with its X, or type exit.
+FontSize=14
+Foreground=#111827
+VerticalAlignment=Center
+
+@Script SetLoad
+Interpreter=lua
+<<LUA
+local function run(cmd) return (Vml("Shell", cmd):gsub("%s+$", "")) end
+SET_OS = run("test -x /usr/local/bin/nostick-lib && grep -q 'nsiso=' /proc/cmdline && echo yes") == "yes"
+local osver = run("sed -n 's/^NOSTICK_OS_VERSION=//p' /etc/nostick-os-release 2>/dev/null | head -1")
+local test = run("test -f /etc/nostick-test-build && echo yes") == "yes"
+local base = run(". /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\"")
+local kern = run("uname -r")
+local app = Vml("GetProperty", "NoStick", "Version") or ""
+if SET_OS then
+    Vml("SetProperty", "txtSys", "Text", "No-Stick OS " .. (osver ~= "" and osver or "(unnumbered)") .. (test and "  TEST BUILD" or "") ..
+        "\n" .. base .. ", kernel " .. kern .. (app ~= "" and ("\nNo-Stick app " .. app) or ""))
+else
+    Vml("SetProperty", "txtSys", "Text", base .. ", kernel " .. kern .. (app ~= "" and ("\nNo-Stick app " .. app) or "") ..
+        "\nRemote access, Kato and the keyboard are set in this system's own settings.")
+    for _, b in ipairs({"btnSsh", "btnKato", "btnKatoForget", "btnKb", "btnShell", "btnSetRestart", "btnSetPower"}) do
+        Vml("SetProperty", b, "IsEnabled", "false")
+    end
+    Vml("SetProperty", "txtSsh", "Text", "Set in this system's own settings.")
+    Vml("SetProperty", "txtKato", "Text", "Install Kato from kato.vml.onl.")
+    Vml("SetProperty", "txtKb", "Text", "Set in this system's own settings.")
+    return
+end
+-- remote access
+if run("command -v sshd >/dev/null 2>&1 && echo yes") ~= "yes" then
+    Vml("SetProperty", "txtSsh", "Text", "Not in this build.")
+    Vml("SetProperty", "btnSsh", "IsEnabled", "false")
+else
+    local on = run("systemctl is-active ssh 2>/dev/null") == "active"
+    local ip = run("hostname -I 2>/dev/null")
+    Vml("SetProperty", "txtSsh", "Text", on and ("On.  This PC's address: " .. (ip ~= "" and ip or "no network")) or "Off.")
+    Vml("SetProperty", "btnSsh", "Content", on and "Turn off" or "Turn on...")
+end
+-- Kato
+if run("test -x /opt/kato/kato.bin && echo yes") ~= "yes" then
+    Vml("SetProperty", "txtKato", "Text", "Not in this build.")
+    Vml("SetProperty", "btnKato", "IsEnabled", "false")
+    Vml("SetProperty", "btnKatoForget", "IsEnabled", "false")
+else
+    local on = run("systemctl is-active kato-input 2>/dev/null") == "active"
+    local has = run("grep -q '^KATO_PASSPHRASE=' /etc/kato/service.env 2>/dev/null && echo yes") == "yes"
+    local kept = run("nostick-lib kato remembered 2>/dev/null") == "yes"
+    local name = run("sed -n 's/^KATO_NAME=//p' /etc/kato/service.env 2>/dev/null | head -1")
+    local t = (on and has) and ("Running as '" .. name .. "'.") or "Not set up."
+    t = t .. (kept and "  Remembered on this PC." or ((on and has) and "  Until this PC restarts." or ""))
+    Vml("SetProperty", "txtKato", "Text", t)
+    Vml("SetProperty", "btnKato", "Content", (on and has) and "Change..." or "Set up...")
+    Vml("SetProperty", "btnKatoForget", "IsEnabled", kept and "true" or "false")
+end
+-- keyboard
+local kb = run("nostick-lib os get keyboard 2>/dev/null")
+Vml("SetProperty", "txtKb", "Text", "Layout: " .. (kb ~= "" and kb or "us") .. (kb ~= "" and "   (remembered on this PC)" or ""))
+LUA
+
+@Script SetClose
+Interpreter=lua
+<<LUA
+Vml("CloseSelf")
+LUA
+
+@Script SetRestart
+Interpreter=lua
+<<LUA
+if Vml("ConfirmDialog", "Restart this PC now?", "Restart") == "true" then Vml("Shell", "systemctl reboot") end
+LUA
+
+@Script SetPower
+Interpreter=lua
+<<LUA
+if Vml("ConfirmDialog", "Power this PC off now?", "Power off") == "true" then Vml("Shell", "systemctl poweroff") end
+LUA
+
+@Script SetSsh
+Interpreter=lua
+<<LUA
+if not SET_OS then return end
+local on = Vml("Shell", "systemctl is-active ssh 2>/dev/null"):match("^active") ~= nil
+if on then
+    if Vml("ConfirmDialog", "Turn remote access off?", "Remote access") == "true" then Vml("Shell", "systemctl stop ssh ssh.socket 2>/dev/null") end
+    return Vml("RunScript", "SetLoad")
+end
+if Vml("ConfirmDialog", "Turn remote access on?\n\nSomeone on your network who has the password shown next will be able to sign in to this PC as its administrator, until it is restarted.", "Remote access") ~= "true" then return end
+local pw = (Vml("Shell", "tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | head -c 10") or ""):gsub("%s+", "")
+if #pw < 10 then return Vml("InfoDialog", "A password could not be made, so remote access stays off.", "Remote access") end
+local f = io and io.open and io.open("/run/nostick-pw", "w")
+if not f then return Vml("InfoDialog", "The password could not be set from here, so remote access stays off.", "Remote access") end
+f:write("root:" .. pw .. "\n"); f:close()
+Vml("Shell", "chmod 600 /run/nostick-pw; printf 'PasswordAuthentication yes\\nPermitRootLogin yes\\n' > /etc/ssh/sshd_config.d/zz-nostick-session.conf; chpasswd < /run/nostick-pw; rm -f /run/nostick-pw; systemctl restart ssh")
+local ip = (Vml("Shell", "hostname -I 2>/dev/null") or ""):gsub("%s+$", "")
+Vml("InfoDialog", "Remote access is on until this PC restarts.\n\n    ssh root@" .. (ip ~= "" and ip or "THIS-PC") .. "\n    password:  " .. pw .. "\n\nThe password is shown only here.", "Remote access")
+Vml("RunScript", "SetLoad")
+LUA
+
+@Script SetKato
+Interpreter=lua
+<<LUA
+if not SET_OS then return end
+local cur = (Vml("Shell", "sed -n 's/^KATO_NAME=//p' /etc/kato/service.env 2>/dev/null | head -1") or ""):gsub("%s+$", "")
+local name = Vml("PromptDialog", "Kato", "This PC's name in your Kato group:", cur)
+if not name or name == "" then return end
+name = name:gsub("[^%w%-_ ]", "")
+local pass = Vml("PromptDialog", "Kato", "Your Kato passphrase (at least 8 characters). It is shown as you type:", "")
+if not pass or #pass < 8 then return Vml("InfoDialog", "The passphrase needs at least 8 characters. Nothing was changed.", "Kato") end
+local f = io and io.open and io.open("/etc/kato/service.env", "w")
+if not f then return Vml("InfoDialog", "The settings file could not be written from here, so nothing was changed.", "Kato") end
+f:write("KATO_NAME=" .. name .. "\n")
+f:write('KATO_PASSPHRASE="' .. pass:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"\n')
+f:close()
+pass = nil
+Vml("Shell", "chmod 600 /etc/kato/service.env; systemctl restart kato-input")
+local ok = Vml("Shell", "sleep 3; systemctl is-active kato-input"):match("^active") ~= nil
+if not ok then
+    Vml("InfoDialog", "Kato did not start. Its last words:\n\n" .. (Vml("Shell", "journalctl -u kato-input --no-pager -n 4 | cut -c40-160") or ""), "Kato")
+elseif Vml("ConfirmDialog", "Kato is running as '" .. name .. "'.\n\nRemember these settings on this PC, so it joins by itself every time the No-Stick OS starts?\n\nThey are kept in plain text on its boot partition: anyone who can start this PC from a stick could read the passphrase.", "Kato") == "true" then
+    Vml("Shell", "nostick-lib kato save")
+end
+Vml("RunScript", "SetLoad")
+LUA
+
+@Script SetKatoForget
+Interpreter=lua
+<<LUA
+if not SET_OS then return end
+if Vml("ConfirmDialog", "Forget Kato's settings on this PC?\n\nKato keeps running until the restart, and will not start by itself next time.", "Kato") == "true" then
+    Vml("Shell", "nostick-lib kato forget")
+end
+Vml("RunScript", "SetLoad")
+LUA
+
+@Script SetKeyboard
+Interpreter=lua
+<<LUA
+if not SET_OS then return end
+local cur = (Vml("Shell", "nostick-lib os get keyboard 2>/dev/null") or ""):gsub("%s+$", "")
+local kb = Vml("PromptDialog", "Keyboard", "Keyboard layout, as its two-letter code.\nExamples:   gb   us   de   fr   es   it   se   no   dk   pl", cur ~= "" and cur or "gb")
+if not kb or kb == "" then return end
+kb = kb:lower():gsub("[^a-z]", "")
+if #kb < 2 or #kb > 8 then return end
+if Vml("Shell", "setxkbmap " .. kb .. " 2>&1 && echo ok"):match("ok") == nil then
+    return Vml("InfoDialog", "There is no layout called '" .. kb .. "'. Nothing was changed.", "Keyboard")
+end
+Vml("Shell", "nostick-lib os set keyboard " .. kb)
+Vml("RunScript", "SetLoad")
+LUA
+
+@Script SetShell
+Interpreter=lua
+<<LUA
+if not SET_OS then return end
+if Vml("Shell", "command -v xterm >/dev/null 2>&1 && echo yes"):match("yes") == nil then
+    return Vml("InfoDialog", "There is no terminal in this build.", "Shell")
+end
+Vml("Shell", "nohup setsid xterm -fa 'DejaVu Sans Mono' -fs 13 -bg '#0D1320' -fg '#C8D3DF' -geometry 110x32 >/dev/null 2>&1 &")
+LUA

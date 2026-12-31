@@ -10,6 +10,8 @@
 #   nostick-lib action add TITLE COMMANDS | action remove ID      your own actions in the menu (Restart, Power off
 #                               and Firmware settings come built in)
 #   nostick-lib kato load|save|forget|remembered     Kato's settings on the boot partition (only if the user asks)
+#   nostick-lib os get KEY | os set KEY VALUE        the OS's own settings on the boot partition (keyboard layout)
+#   nostick-lib app load|save|kept                   a newer copy of the app than the image's, kept on the boot partition
 #   nostick-lib next [ID]       start ID once at the next restart (no ID = cancel)
 # Drives are opened read-only. Only `write` changes anything, and only \EFI\NoStick\nostick.cfg.
 # KIND: win (a Windows with its own folder on the boot partition), efi (an installed system's loader),
@@ -357,6 +359,41 @@ kato() {   # Kato's settings for this PC, kept on its boot partition when the us
     esac
 }
 
+osconf() {   # get KEY | set KEY VALUE : the No-Stick OS's own few settings, kept on the boot partition (os.conf)
+    E=$(esp_dev) || exit 1
+    case "$1" in
+    get) mount -t vfat -o ro /dev/$E $M/esp; sed -n "s/^$2=//p" $M/esp/EFI/NoStick/os.conf 2>/dev/null | tr -d '\r' | head -1; umount $M/esp ;;
+    set) k=$(printf '%s' "$2" | tr -cd 'a-z'); v=$(printf '%s' "$3" | tr -cd 'a-zA-Z0-9._-')
+         [ -n "$k" ] || exit 1
+         mount -t vfat -o rw /dev/$E $M/esp; f=$M/esp/EFI/NoStick/os.conf; touch $f
+         grep -v "^$k=" $f > $M/c.tmp; cat $M/c.tmp > $f; [ -n "$v" ] && echo "$k=$v" >> $f; sync; umount $M/esp ;;
+    esac
+}
+
+appver() { sed -n 's/^Version=//p' "$1" 2>/dev/null | head -1; }
+newer() {   # is version $1 newer than $2 ?
+    [ -n "$1" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+}
+
+app() {   # the No-Stick app can be newer than the OS image it came in: a newer copy is kept on the boot partition
+    E=$(esp_dev) || exit 1
+    A=/root/.vml/apps/no-stick
+    case "$1" in
+    load)      # at start-up: if the copy on the boot partition is newer than the one in the image, use it
+        mount -t vfat -o ro /dev/$E $M/esp; K=$M/esp/EFI/NoStick/app
+        if [ -f $K/no-stick.vml ] && newer "$(appver $K/no-stick.vml)" "$(appver $A/no-stick.vml)"; then
+            cp $K/*.vml $A/ 2>/dev/null; [ -d $K/recipes ] && cp -r $K/recipes $A/
+            [ -f $K/nostick-lib ] && { tr -d '\r' < $K/nostick-lib > /usr/local/bin/nostick-lib.new && chmod 755 /usr/local/bin/nostick-lib.new && mv /usr/local/bin/nostick-lib.new /usr/local/bin/nostick-lib; }
+            umount $M/esp; echo "using the newer app kept on this PC"
+        else umount $M/esp; exit 1; fi ;;
+    save)      # keep the running app on this PC, when it is newer than the image's and than any copy already kept
+        mount -t vfat -o rw /dev/$E $M/esp; K=$M/esp/EFI/NoStick/app; mkdir -p $K
+        cp $A/*.vml $K/; [ -d $A/recipes ] && cp -r $A/recipes $K/; cp /usr/local/bin/nostick-lib $K/nostick-lib
+        sync; umount $M/esp; echo "kept: app $(appver $A/no-stick.vml)" ;;
+    kept) mount -t vfat -o ro /dev/$E $M/esp; appver $M/esp/EFI/NoStick/app/no-stick.vml; umount $M/esp ;;
+    esac
+}
+
 case "$1" in
     scan) loadconf; scan | ordered ;;
     menu) menu ;;
@@ -366,6 +403,8 @@ case "$1" in
     move) domove "$2" "$3" ;;
     action) action "$2" "$3" "$4" ;;
     kato) kato "$2" ;;
+    os) osconf "$2" "$3" "$4" ;;
+    app) app "$2" ;;
     conf) loadconf; cat $CONF ;;
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;

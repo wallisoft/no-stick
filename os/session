@@ -13,6 +13,10 @@ sleep 1
 S=$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}'); W=${S%x*}; H=${S#*x}
 [ -n "$W" ] || { W=1280; H=834; }
 H=$((H-34))    # the runtime adds a 34-pixel strip of its own above the page
+# a newer No-Stick app than this image's, if one was kept on this PC after an update
+nostick-lib app load >/dev/null 2>&1
+# the keyboard layout chosen in Settings
+KB=$(nostick-lib os get keyboard 2>/dev/null); [ -n "$KB" ] && setxkbmap "$KB" 2>/dev/null
 # Kato, if this PC was told to remember its settings: join the group with nobody at the keyboard
 if [ -x /opt/kato/kato.bin ] && nostick-lib kato load >/dev/null 2>&1; then systemctl start kato-input; fi
 # an ordinary small window manager: windows take the keyboard, can be closed, and open centred

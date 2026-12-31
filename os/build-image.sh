@@ -10,6 +10,10 @@ sudo install -m 755 $HOME/projects/no-stick/os/nostick-lib $R/usr/local/bin/nost
 sudo install -m 755 $HOME/projects/no-stick/os/session $R/opt/nostick-admin/session
 sudo install -m 644 $HOME/projects/no-stick/os/openbox.xml $R/opt/nostick-admin/openbox.xml
 echo nostick | sudo tee $R/etc/hostname >/dev/null
+# what this image is: the OS has its own version, separate from the app's (which can update itself on top)
+OSV=$(cat $HOME/projects/no-stick/os/VERSION)
+APPV=$(sed -n 's/^Version=//p' $HOME/projects/no-stick/no-stick.vml | head -1)
+printf 'NOSTICK_OS_VERSION=%s\nNOSTICK_APP_VERSION=%s\nBUILT=%s\n' "$OSV" "$APPV" "$(date -u +%FT%TZ)" | sudo tee $R/etc/nostick-os-release >/dev/null
 sudo tee $R/etc/systemd/system/nostick-ui.service >/dev/null <<'UNIT'
 [Unit]
 Description=No-Stick (full screen)
