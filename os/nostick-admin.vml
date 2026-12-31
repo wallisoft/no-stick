@@ -1,0 +1,287 @@
+# No-Stick admin: the full-screen front page of No-Stick OS.
+# First attempt. It LOOKS at the PC (read-only) and lists what it finds; Restart and Power off work;
+# "Open the full app" starts the ordinary No-Stick window. The other tiles say what they will do.
+@Window Admin
+Title=No-Stick
+WindowState=FullScreen
+Width=1280
+Height=800
+Background=#0D1320
+OnOpened=Load
+
+@DockPanel Root
+Parent=Admin
+
+@Border Header
+Parent=Root
+DockPanel.Dock=Top
+Height=92
+Background=#0D1320
+Padding=40,24,40,0
+
+@DockPanel HeaderDock
+Parent=Header
+
+@TextBlock Strap
+Parent=HeaderDock
+DockPanel.Dock=Right
+Text=Start anything on this PC. No USB stick.
+FontSize=15
+Foreground=#9FB0C3
+VerticalAlignment=Center
+
+@TextBlock Title
+Parent=HeaderDock
+Text=No-Stick
+FontSize=34
+FontWeight=Bold
+Foreground=White
+VerticalAlignment=Center
+
+@Border Footer
+Parent=Root
+DockPanel.Dock=Bottom
+Height=72
+Background=#141F2F
+Padding=40,0,40,0
+
+@DockPanel FooterDock
+Parent=Footer
+
+@Button btnPower
+Parent=FooterDock
+DockPanel.Dock=Right
+Content=Power off
+Width=130
+Height=38
+Margin=10,0,0,0
+OnClick=PowerOff
+
+@Button btnRestart
+Parent=FooterDock
+DockPanel.Dock=Right
+Content=Restart
+Width=130
+Height=38
+Margin=10,0,0,0
+OnClick=Restart
+
+@Button btnRescan
+Parent=FooterDock
+DockPanel.Dock=Right
+Content=Look again
+Width=130
+Height=38
+OnClick=Load
+
+@TextBlock Status
+Parent=FooterDock
+Text=Looking at this PC...
+FontSize=14
+Foreground=#9FB0C3
+VerticalAlignment=Center
+
+@Border TilesBar
+Parent=Root
+DockPanel.Dock=Bottom
+Height=150
+Background=#0D1320
+Padding=40,10,40,24
+
+@StackPanel Tiles
+Parent=TilesBar
+Orientation=Horizontal
+Spacing=16
+
+@Button tileInstall
+Parent=Tiles
+Content=Install Linux into a disk file
+Width=285
+Height=104
+FontSize=16
+Background=#F5A623
+Foreground=#0D1320
+OnClick=TileInstall
+
+@Button tileRepair
+Parent=Tiles
+Content=Repair the boot menu
+Width=285
+Height=104
+FontSize=16
+Background=#1B2A3D
+Foreground=White
+OnClick=TileRepair
+
+@Button tileResize
+Parent=Tiles
+Content=Make room: shrink or resize
+Width=285
+Height=104
+FontSize=16
+Background=#1B2A3D
+Foreground=White
+OnClick=TileResize
+
+@Button tileApp
+Parent=Tiles
+Content=Open the full No-Stick app
+Width=285
+Height=104
+FontSize=16
+Background=#1B2A3D
+Foreground=White
+OnClick=TileApp
+
+@Border LibCol
+Parent=Root
+DockPanel.Dock=Right
+Width=560
+Background=#0D1320
+Padding=20,10,40,10
+
+@DockPanel LibDock
+Parent=LibCol
+
+@TextBlock LibHead
+Parent=LibDock
+DockPanel.Dock=Top
+Text=LIBRARY  (ISOs and disk files found)
+FontSize=12
+FontWeight=Bold
+Foreground=#F5A623
+Margin=0,0,0,8
+
+@ScrollViewer LibScroll
+Parent=LibDock
+
+@StackPanel LibRows
+Parent=LibScroll
+Spacing=6
+
+@Border PcCol
+Parent=Root
+Background=#0D1320
+Padding=40,10,20,10
+
+@DockPanel PcDock
+Parent=PcCol
+
+@TextBlock PcHead
+Parent=PcDock
+DockPanel.Dock=Top
+Text=THIS PC  (drives, looked at read-only)
+FontSize=12
+FontWeight=Bold
+Foreground=#F5A623
+Margin=0,0,0,8
+
+@ScrollViewer PcScroll
+Parent=PcDock
+
+@StackPanel PcRows
+Parent=PcScroll
+Spacing=6
+
+@Script Load
+Interpreter=lua
+<<LUA
+NSA_N = (NSA_N or 0)
+local function row(parent, big, small)
+    NSA_N = NSA_N + 1
+    local b = "nsaRow" .. NSA_N
+    Vml("CreateControl", "Border", b, parent)
+    Vml("SetProperty", b, "Background", "#141F2F")
+    Vml("SetProperty", b, "Padding", "14,10,14,10")
+    local s = "nsaStack" .. NSA_N
+    Vml("CreateControl", "StackPanel", s, b)
+    local t = "nsaBig" .. NSA_N
+    Vml("CreateControl", "TextBlock", t, s)
+    Vml("SetProperty", t, "Text", big)
+    Vml("SetProperty", t, "FontSize", "17")
+    Vml("SetProperty", t, "Foreground", "White")
+    local d = "nsaSmall" .. NSA_N
+    Vml("CreateControl", "TextBlock", d, s)
+    Vml("SetProperty", d, "Text", small)
+    Vml("SetProperty", d, "FontSize", "13")
+    Vml("SetProperty", d, "Foreground", "#9FB0C3")
+end
+
+Vml("ClearChildren", "PcRows")
+Vml("ClearChildren", "LibRows")
+Vml("SetProperty", "Status", "Text", "Looking at this PC...")
+
+-- Read-only look at every drive: what it is, and any ISOs or disk files in the places No-Stick keeps them.
+local out = Vml("Shell", [[
+mkdir -p /run/nsadmin
+lsblk -rno NAME,TYPE,FSTYPE | awk '($2=="part"||$2=="disk") && $3!="" && $3!="squashfs" && $3!="iso9660" {print $1" "$3}' | while read p t; do
+  s=$(lsblk -dno SIZE /dev/$p | tr -d ' ')
+  l=$(blkid -s LABEL -o value /dev/$p 2>/dev/null)
+  case "$t" in
+    ntfs) o="-t ntfs3 -o ro" ;;
+    ext4) o="-t ext4 -o ro,noload" ;;
+    vfat) o="-t vfat -o ro" ;;
+    *) echo "PART|$p   $s|$t $l"; continue ;;
+  esac
+  m=/run/nsadmin/$p; mkdir -p $m
+  if ! mount $o /dev/$p $m 2>/dev/null; then echo "PART|$p   $s|$t  (would not open)"; continue; fi
+  what="$t"
+  [ -d $m/EFI ] && what="Boot partition"
+  [ -d $m/Windows/System32 ] && what="Windows"
+  [ -f $m/etc/os-release ] && what=$(. $m/etc/os-release; echo "$PRETTY_NAME")
+  echo "PART|$what   $s|$p  $t  $l"
+  for f in $m/NoStick/*.vhdx $m/NoStick/*.img $m/NoStick/*.iso $m/Users/*/Downloads/*.iso \
+           $m/home/*/.no-stick/vhds/*.img $m/home/*/.no-stick/isos/*.iso $m/*/.no-stick/vhds/*.img $m/*/.no-stick/isos/*.iso; do
+    [ -f "$f" ] || continue
+    echo "LIB|$(basename "$f")|$(du -h --apparent-size "$f" | cut -f1)   on $p   ${f#$m}"
+  done
+  umount $m 2>/dev/null
+done
+]])
+
+local parts, libs = 0, 0
+for line in (out or ""):gmatch("[^\n]+") do
+    local kind, big, small = line:match("^(%u+)|([^|]*)|(.*)$")
+    if kind == "PART" then parts = parts + 1; row("PcRows", big, small)
+    elseif kind == "LIB" then libs = libs + 1; row("LibRows", big, small) end
+end
+if parts == 0 then row("PcRows", "No drives found", "Nothing with a readable filesystem is attached.") end
+if libs == 0 then row("LibRows", "Nothing in the library yet", "ISOs and disk files kept in a NoStick folder will be listed here.") end
+Vml("SetProperty", "Status", "Text", parts .. " drive(s), " .. libs .. " library item(s). Nothing on this PC has been changed.")
+LUA
+
+@Script Restart
+Interpreter=lua
+<<LUA
+if Vml("ConfirmDialog", "Restart this PC now?", "Restart") == "true" then Vml("Shell", "systemctl reboot") end
+LUA
+
+@Script PowerOff
+Interpreter=lua
+<<LUA
+if Vml("ConfirmDialog", "Power this PC off now?", "Power off") == "true" then Vml("Shell", "systemctl poweroff") end
+LUA
+
+@Script TileInstall
+Interpreter=lua
+<<LUA
+Vml("InfoDialog", "Not built yet.\n\nThis will reserve a disk file on a drive you choose, run the distro's own installer into it, and add its line to the No-Stick menu.", "Install Linux into a disk file")
+LUA
+
+@Script TileRepair
+Interpreter=lua
+<<LUA
+Vml("InfoDialog", "Not built yet.\n\nThis will rebuild the No-Stick menu from what is on this PC and refresh the direct line for each Windows.", "Repair the boot menu")
+LUA
+
+@Script TileResize
+Interpreter=lua
+<<LUA
+Vml("InfoDialog", "Not built yet.\n\nLinux drives can be resized from here. A Windows drive is only ever shrunk from inside Windows, never from here.", "Make room")
+LUA
+
+@Script TileApp
+Interpreter=lua
+<<LUA
+Vml("Shell", "nohup /opt/vml/vml /root/.vml/apps/no-stick/no-stick.vml >/dev/null 2>&1 &")
+LUA

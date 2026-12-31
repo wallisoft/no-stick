@@ -1,0 +1,29 @@
+#!/bin/sh
+# no-stick: find the No-Stick OS image file on any drive (Windows or Linux) and attach it, so the live system can start from it.
+#   nsiso=/path/on/the/drive.iso   then   live-media=/dev/loop7
+case "$1" in prereqs) echo ""; exit 0 ;; esac
+F=""
+for p in $(cat /proc/cmdline); do case "$p" in nsiso=*) F="${p#nsiso=}" ;; esac; done
+[ -n "$F" ] || exit 0
+modprobe -q loop; modprobe -q ntfs3; modprobe -q ext4; modprobe -q vfat
+mkdir -p /run/nsiso
+i=0
+while [ $i -lt 20 ]; do
+  for d in /sys/class/block/*; do
+    n="${d##*/}"
+    case "$n" in loop*|ram*|sr*|fd*) continue ;; esac
+    for o in "ntfs3 ro" "ext4 ro,noload" "vfat ro"; do
+      set -- $o
+      if mount -t "$1" -o "$2" "/dev/$n" /run/nsiso 2>/dev/null; then
+        if [ -f "/run/nsiso$F" ]; then
+          losetup -r /dev/loop7 "/run/nsiso$F" && { echo "nostick: $F found on $n"; exit 0; }
+        fi
+        umount /run/nsiso 2>/dev/null
+        break
+      fi
+    done
+  done
+  sleep 1; i=$((i+1))
+done
+echo "nostick: $F was not found on any drive"
+exit 0
