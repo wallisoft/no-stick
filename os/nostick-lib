@@ -52,7 +52,7 @@ scan() {
         # actions: things the menu can do that are not systems. Three come built in; more are files in \EFI\NoStick\actions
         echo "act|act:restart|Restart|$ESP||ready|builtin:reboot"
         echo "act|act:poweroff|Power off|$ESP||ready|builtin:halt"
-        echo "act|act:firmware|Firmware settings|$ESP||ready|builtin:fwsetup"
+        echo "act|act:firmware|Firmware settings (BIOS)|$ESP||ready|builtin:fwsetup"
         for a in $M/esp/EFI/NoStick/actions/*.cfg; do
             [ -f "$a" ] || continue
             n=$(basename "$a" .cfg); t=$(sed -n '1s/^# *title: *//p' "$a" | tr -d '\r')

@@ -608,7 +608,7 @@ function ns_desktop_menu()
     end
     add("act:restart", "Restart", nil, hide["act:restart"] == true, false)
     add("act:poweroff", "Power off", nil, hide["act:poweroff"] == true, false)
-    if run("test -d /sys/firmware/efi && echo yes") == "yes" then add("act:firmware", "Firmware settings", nil, hide["act:firmware"] == true, false) end
+    if run("test -d /sys/firmware/efi && echo yes") == "yes" then add("act:firmware", "Firmware settings (BIOS)", nil, hide["act:firmware"] == true, false) end
     table.sort(items, function(a, b) return a.at < b.at end)
     items[#items + 1] = {level = 0, id = "", title = "<- Back to main menu", flags = "", hidden = false, isdefault = false, fixed = true, custom = false}
     return items
@@ -1868,7 +1868,7 @@ do_menu() {
                 [ -n "$T" ] || T=$(sed -n '1s/^# title: //p' "$where" | tr -d '"\\$`')
                 echo "menuentry \"${T:-$id}\" --id \"$id\" {"; sed 1d "$where" | sed 's/^/    /'; echo "}" ;;
             builtin)
-                case "$where" in reboot) B="Restart" ;; halt) B="Power off" ;; *) B="Firmware settings" ;; esac
+                case "$where" in reboot) B="Restart" ;; halt) B="Power off" ;; *) B="Firmware settings (BIOS)" ;; esac
                 echo "menuentry \"${T:-$B}\" --id \"$id\" {"; echo "    $where"; echo "}" ;;
             esac
             echo

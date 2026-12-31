@@ -167,7 +167,7 @@ menuentry "No-Stick admin" --id "iso:nostick-os" {
     $m += @'
 menuentry "Restart" --id "act:restart" { reboot }
 menuentry "Power off" --id "act:poweroff" { halt }
-menuentry "Firmware settings" --id "act:firmware" { fwsetup }
+menuentry "Firmware settings (BIOS)" --id "act:firmware" { fwsetup }
 '@
     $m -replace "`r`n", "`n"
 }
