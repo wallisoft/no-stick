@@ -18,8 +18,8 @@
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
 Title=No-Stick 0.9.0
-Width=860
-Height=560
+Width=1360
+Height=730
 Resizable=false
 OnOpened=Load
 
@@ -255,8 +255,8 @@ Header=Boot menu
 Parent=pMenu
 Canvas.Left=0
 Canvas.Top=0
-Width=612
-Height=392
+Width=1112
+Height=562
 Anchor=Top,Bottom,Left,Right
 Background=White
 HorizontalScrollBarVisibility=Disabled
@@ -269,8 +269,8 @@ Background=White
 Parent=pLibrary
 Canvas.Left=0
 Canvas.Top=0
-Width=612
-Height=392
+Width=1112
+Height=562
 Anchor=Top,Bottom,Left,Right
 Background=White
 BorderBrush=#9CA3AF

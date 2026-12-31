@@ -13,5 +13,8 @@ sleep 1
 S=$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}'); W=${S%x*}; H=${S#*x}
 [ -n "$W" ] || { W=1280; H=834; }
 H=$((H-34))    # the runtime adds a 34-pixel strip of its own above the page
-sed "s/^Width=1280\$/Width=$W/; s/^Height=800\$/Height=$H/" /opt/nostick-admin/nostick-admin.vml > /run/nostick-admin.vml
-exec /opt/vml/vml /run/nostick-admin.vml
+# the app is 1360 wide (fits the smallest likely screen); with no window manager, centre it ourselves
+AW=1360; AH=764
+X=$(( (W - AW) / 2 )); [ $X -lt 0 ] && X=0
+Y=$(( (H + 34 - AH) / 2 )); [ $Y -lt 0 ] && Y=0
+exec /opt/vml/vml /root/.vml/apps/no-stick/no-stick.vml -qwindowgeometry +$X+$Y
