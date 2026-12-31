@@ -55,4 +55,4 @@ Menus differ between models and years, so treat the right-hand column as where t
 ## Checking
 
 In Windows, press Start, type `msinfo32`, and look for **Secure Boot State**. It reads Off when No-Stick's menu can
-start. The No-Stick helper checks this for you and says so before it installs anything.
+start.
