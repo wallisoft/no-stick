@@ -199,6 +199,7 @@ case "$1" in
         grep -q '^menuentry\|^submenu' $M/new.cfg || { echo "Nothing to put in the menu; left as it was."; exit 1; }
         mount -t vfat -o rw /dev/$E $M/esp
         cp $M/esp/EFI/NoStick/nostick.cfg "$M/esp/EFI/NoStick/nostick.cfg.before-$(date +%Y%m%d-%H%M%S)"
+        ls -1t $M/esp/EFI/NoStick/nostick.cfg.before-* 2>/dev/null | tail -n +6 | while read o; do rm -f "$o"; done   # keep the last five
         cp $M/new.cfg $M/esp/EFI/NoStick/nostick.cfg; sync; umount $M/esp
         echo "Menu written ($(grep -c 'menuentry' $M/new.cfg) lines). The previous one is kept beside it." ;;
     *) echo "usage: nostick-lib scan | menu | write | conf | hide ID | show ID | default [ID] | timeout SECONDS"; exit 2 ;;

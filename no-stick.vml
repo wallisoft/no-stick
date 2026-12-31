@@ -17,7 +17,7 @@
 # content before showing it, so Height below is only a floor). The info bar and the Delete button are both docked to
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
-Title=No-Stick 0.8.2
+Title=No-Stick 0.9.0
 Width=860
 Height=560
 Resizable=false
@@ -238,8 +238,40 @@ Background=#0F172A
 Foreground=#86EFAC
 FontFamily=monospace
 
-@ScrollViewer libScroll
+@TabStrip libTabs
 Parent=Main
+Background=#FFFFFF
+Accent=#2563EB
+
+@TabPage pLibrary
+Parent=libTabs
+Header=Library
+
+@TabPage pMenu
+Parent=libTabs
+Header=Boot menu
+
+@ScrollViewer menuScroll
+Parent=pMenu
+Canvas.Left=0
+Canvas.Top=0
+Width=612
+Height=392
+Anchor=Top,Bottom,Left,Right
+Background=White
+HorizontalScrollBarVisibility=Disabled
+
+@StackPanel menuRows
+Parent=menuScroll
+Background=White
+
+@ScrollViewer libScroll
+Parent=pLibrary
+Canvas.Left=0
+Canvas.Top=0
+Width=612
+Height=392
+Anchor=Top,Bottom,Left,Right
 Background=White
 BorderBrush=#9CA3AF
 BorderThickness=1
@@ -422,6 +454,9 @@ elseif run("test -d /boot/grub && (command -v update-grub || command -v grub-mkc
                   "It can't manage the boot menu here."
     end
 end
+-- Inside the No-Stick OS there is no host system: the app manages the whole PC through nostick-lib instead.
+NS_OS = run("test -x /usr/local/bin/nostick-lib && grep -q 'nsiso=' /proc/cmdline && echo yes") == "yes"
+if NS_OS then blocked = nil end
 if blocked then
     Vml("InfoDialog", blocked, "No-Stick can't run here")
     Vml("SetStatusText", "No-Stick can't manage the boot menu on this system")
@@ -445,6 +480,36 @@ local function menu_state(side)
     return run("if [ -f '" .. side .. "' ]; then echo on; elif [ -f '" .. side .. ".off' ]; then echo off; fi")
 end
 
+if NS_OS then
+    NS_HIDE = {}; NS_DEFAULT = ""; NS_TIMEOUT = 8
+    for line in (run("nostick-lib conf 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
+        local k, v = line:match("^(%a+)=(.*)$")
+        if k == "hide" then NS_HIDE[v] = true
+        elseif k == "default" then NS_DEFAULT = v
+        elseif k == "timeout" then NS_TIMEOUT = tonumber(v) or 8 end
+    end
+    if NS_TIMEOUT < 0 then NS_TIMEOUT = 0 end           -- (the app's 0 = wait for a choice; the menu file says -1 for that)
+    Vml("SetProperty", "btnTimeout", "Content", NS_TIMEOUT > 0 and ("Auto-boot: " .. NS_TIMEOUT .. "s") or "Auto-boot: off")
+    local KIND = {win = "SYS", efi = "SYS", iso = "ISO", img = "VHD", vhdx = "WIN"}
+    for line in (run("nostick-lib scan 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
+        local kind, id, title, dev, path, state = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|")
+        if kind then
+            local ready = (state == "ready")
+            LIBRARY[#LIBRARY + 1] = {kind = KIND[kind] or kind, name = title, file = "/dev/" .. dev .. "  " .. path, side = "", id = id,
+                inmenu = ready and not NS_HIDE[id], prepared = ready, bootable = ready, oskind = kind,
+                detail = ready and ("on " .. dev) or state}
+        end
+    end
+    -- the PC's partitions, so the whole machine is in view
+    local parts = run([[lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"$4"|"$5}']])
+    for line in (parts .. "\n"):gmatch("([^\n]+)") do
+        local n, size, fs, label = line:match("^([^|]*)|([^|]*)|([^|]*)|(.*)$")
+        if n then
+            LIBRARY[#LIBRARY + 1] = {kind = "PART", name = n, file = "/dev/" .. n, side = "", id = "", inmenu = false, prepared = false, part = true,
+                detail = size .. "  " .. (fs ~= "" and fs or "no filesystem") .. (label ~= "" and ("  " .. label) or "")}
+        end
+    end
+else
 -- VHDs: every .img in the vhds folder
 local imgs = run("ls -1 '" .. NS_VHDS .. "'/*.img 2>/dev/null")
 for path in (imgs .. "\n"):gmatch("([^\n]+)") do
@@ -484,6 +549,8 @@ for path in (baks .. "\n"):gmatch("([^\n]+)") do
     end
 end
 
+end   -- (not NS_OS)
+
 -- one row per item: [marker] KIND name detail. The marker is a button: empty = not in the boot menu,
 -- orange = in the boot menu, green = in the boot menu and the default.
 Vml("ClearChildren", "libRows")
@@ -501,7 +568,7 @@ for i, item in ipairs(LIBRARY) do
     Vml("SetProperty", st, "Width", "16")
     Vml("SetProperty", st, "Height", "16")
     Vml("SetProperty", st, "VerticalAlignment", "Center")
-    if item.kind == "BAK" then
+    if item.kind == "BAK" or item.part or (NS_OS and not item.prepared) then
         Vml("SetProperty", st, "Background", "#E5E7EB")
         Vml("SetProperty", st, "IsEnabled", "false")
     else
@@ -531,6 +598,32 @@ if #LIBRARY == 0 then
     Vml("SetProperty", "tx0", "Foreground", "#6B7280")
     Vml("SetProperty", "tx0", "Text", "Nothing yet - download a distro or add an ISO to begin.")
 end
+-- the Boot menu tab: the menu as it will appear, top to bottom
+Vml("ClearChildren", "menuRows")
+do
+    local lines = NS_OS and run("nostick-lib menu 2>/dev/null | grep -E '^ *(menuentry|submenu) '") or ""
+    local k = 0
+    for line in (lines .. "\n"):gmatch("([^\n]+)") do
+        local ind, what, title, id = line:match('^(%s*)(%a+) "([^"]*)"'), nil, nil, nil
+        ind, what, title = line:match('^(%s*)(%a+) "([^"]*)"')
+        id = line:match('%-%-id "([^"]*)"') or ""
+        if title then
+            local name = "mrow" .. k; k = k + 1
+            Vml("CreateControl", "TextBlock", name, "menuRows")
+            Vml("SetProperty", name, "FontFamily", "monospace")
+            Vml("SetProperty", name, "Margin", "10,4,10,4")
+            local mark = (id ~= "" and id == NS_DEFAULT) and "   <- starts by default" or ""
+            Vml("SetProperty", name, "Text", ((ind or "") ~= "" and "        " or "") .. title .. mark)
+            if what == "submenu" then Vml("SetProperty", name, "FontWeight", "Bold") end
+        end
+    end
+    if k == 0 then
+        Vml("CreateControl", "TextBlock", "mrow0", "menuRows")
+        Vml("SetProperty", "mrow0", "Margin", "10,8,10,8")
+        Vml("SetProperty", "mrow0", "Foreground", "#6B7280")
+        Vml("SetProperty", "mrow0", "Text", NS_OS and "The boot menu is empty." or "The boot menu view is shown inside the No-Stick OS for now.")
+    end
+end
 if not NS_SEL or NS_SEL >= #LIBRARY then NS_SEL = -1 end
 Vml("SetStatusText", #LIBRARY .. " item(s)     orange = in the boot menu     green = the default     right-click a row for more")
 Vml("RunScript", "Selected")
@@ -543,6 +636,15 @@ Interpreter=lua
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 for i = 1, #(LIBRARY or {}) do
     Vml("SetProperty", "row" .. (i - 1), "Background", (i - 1 == NS_SEL) and "#DBEAFE" or "#FFFFFF")
+end
+if NS_OS then
+    for _, b in ipairs({"btnDownload", "btnAddIso", "btnNewVhd", "btnTryLive", "btnInstallVhd", "btnInstallPart",
+                        "btnBootNow", "btnBootRestart", "btnBackup", "btnRestore", "btnDelete"}) do
+        Vml("SetProperty", b, "IsEnabled", "false")
+    end
+    Vml("SetProperty", "btnRepair", "IsEnabled", "true")
+    if item then Vml("SetStatusText", item.kind .. ":  " .. item.name .. "     " .. item.file) end
+    return
 end
 local isVhd = item and item.kind == "VHD"
 local isIso = item and item.kind == "ISO"
@@ -562,6 +664,7 @@ LUA
 @Script Download
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- the pretty front door: browse the catalogue; it hands back a url + filename to fetch
 Vml("SetSetting", "nostick_dl_url", "")
 Vml("FormOpenModal", "download.vml")
@@ -596,6 +699,7 @@ LUA
 @Script AddIso
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- The library always owns its ISOs, so tidying up Downloads can never remove one.
 -- Same partition: a hard link (instant, no extra space, survives the original being deleted).
 -- Different partition: a real copy.
@@ -633,6 +737,7 @@ LUA
 @Script NewVhd
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 local name = Vml("PromptDialog", "New VHD", "Name for the virtual disk (letters, numbers, dashes):", "")
 name = name:gsub("%s+", ""):gsub("[^%w%-_]", "")
 if name == "" then return end
@@ -681,6 +786,7 @@ LUA
 @Script TryLive
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- boot the selected ISO's live system right now: nothing is installed, the ISO is not changed
 Vml("RunScript", "BootNow")
 LUA
@@ -688,6 +794,7 @@ LUA
 @Script InstallVhd
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- the selected ISO installs into a VHD. Guided = the distro's own installer in a quick VM (safe:
 -- it only ever sees the VHD, never your real disks). The VHD then boots on real hardware.
 local iso = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
@@ -782,6 +889,7 @@ LUA
 @Script InstallPartition
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- advanced: make room (reuse swap, or shrink a partition) and install to a new partition
 Vml("ConfirmDialog", "Installing to a partition changes your real disk and can leave your PC unbootable if interrupted.\n\nHave a recovery USB ready before you do this.\n\n(Coming soon - not yet enabled.)", "Advanced: install to a partition")
 Vml("SetStatusText", "Install to a partition: coming later (advanced)")
@@ -790,6 +898,7 @@ LUA
 @Script BackupVhd
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- a backup is a sparse copy of the disk file: it takes only the space the disk actually uses
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item or item.kind ~= "VHD" then return end
@@ -815,6 +924,7 @@ LUA
 @Script RestoreVhd
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- a backup is restored as a NEW disk, so nothing existing is overwritten. It is then set up to boot.
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item or item.kind ~= "BAK" then
@@ -835,6 +945,7 @@ LUA
 @Script BootNow
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- restart straight into the selected disk, or into the selected ISO's live system, skipping the firmware
 -- and the boot menu (kexec). Fast, but it skips the hardware reset a normal restart does.
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
@@ -877,6 +988,7 @@ LUA
 @Script BootRestart
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- boot the selected VHD (or ISO, live) at the next restart, once. Adds it to the boot menu first if needed.
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item then return end
@@ -969,6 +1081,13 @@ LUA
 @Script ToggleMenu
 Interpreter=lua
 <<LUA
+if NS_OS then
+    local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
+    if not item or item.part then return end
+    if not item.prepared then return Vml("InfoDialog", item.name .. " can't go in the boot menu yet: " .. item.detail .. ".", "Boot menu") end
+    Vml("Shell", "nostick-lib " .. (item.inmenu and "hide" or "show") .. " '" .. item.id .. "' >/dev/null; nostick-lib write")
+    return Vml("RunScript", "Load")
+end
 -- the "Show in boot menu" tick. On: prepare if needed, then add. Off: hide (stays prepared, so on again is instant).
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item then return end
@@ -1005,6 +1124,12 @@ LUA
 @Script RepairBoot
 Interpreter=lua
 <<LUA
+if NS_OS then
+    if Vml("ConfirmDialog", "Rebuild the boot menu from what is on this PC?\n\nThe current menu is kept beside the new one.", "Repair boot") ~= "true" then return end
+    local out = Vml("Shell", "nostick-lib write 2>&1")
+    Vml("InfoDialog", (out and out ~= "") and out or "No reply from the menu writer.", "Repair boot")
+    return Vml("RunScript", "Load")
+end
 -- look inside the selected item again and rebuild its boot helper and menu entry from scratch.
 -- Use after a No-Stick update, or when something that used to boot no longer does.
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
@@ -1018,6 +1143,12 @@ LUA
 @Script ToggleDefault
 Interpreter=lua
 <<LUA
+if NS_OS then
+    local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
+    if not item or not item.inmenu then return end
+    Vml("Shell", "nostick-lib default '" .. ((NS_DEFAULT == item.id) and "" or item.id) .. "' >/dev/null; nostick-lib write")
+    return Vml("RunScript", "Load")
+end
 -- the "Boot this by default" tick: the highlighted entry in the No-Stick menu, and the one the timer boots
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item or not item.inmenu then return Vml("RunScript", "Selected") end
@@ -1029,6 +1160,14 @@ LUA
 @Script SetTimeout
 Interpreter=lua
 <<LUA
+if NS_OS then
+    local s = Vml("PromptDialog", "Auto-boot", "Seconds to wait before starting the default (0 = wait for a choice):", tostring(NS_TIMEOUT or 8))
+    local n = tonumber(s or "")
+    if not n or n < 0 or n > 120 then return end
+    n = math.floor(n)
+    Vml("Shell", "nostick-lib timeout " .. (n == 0 and -1 or n) .. " >/dev/null; nostick-lib write")
+    return Vml("RunScript", "Load")
+end
 -- auto-boot timer for the No-Stick menu: after this many seconds the default entry boots by itself
 local s = Vml("PromptDialog", "Auto-boot",
     "Seconds the No-Stick menu waits before booting the default by itself.\n0 = wait until I choose.", tostring(NS_TIMEOUT or 0))
@@ -1091,6 +1230,7 @@ LUA
 @Script RenameItem
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- rename a disk or an ISO. Its boot-menu entry (if it has one) is rewritten to match, so it keeps booting.
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item or item.kind == "BAK" then return end
@@ -1554,6 +1694,7 @@ LUA
 @Script DeleteItem
 Interpreter=lua
 <<LUA
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item then return end
 if Vml("ConfirmDialog", "Delete " .. item.kind .. " '" .. item.name .. "'?\n\n" .. item.file ..
