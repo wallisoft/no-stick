@@ -74,3 +74,25 @@ Only do it on a machine where a failed start costs no more than a walk to the po
 Restarting the machine you are working on takes your notes and chat with it. Use a second machine, and a hardware
 KVM switch so you can see the boot menu of the one being restarted. Once an OS is up,
 [Kato](https://kato.vml.onl) and [Gmen](https://gmen.vml.onl) share the keyboard, mouse and windows across both.
+
+## 31 December: No-Stick's own menu, and Linux from a file on the Windows drive
+
+All on one PC (Secure Boot off), each step through a real restart.
+
+- **No-Stick's own boot menu** now comes up first: a standalone GRUB in `\EFI\NoStick` with a theme
+  and submenus (installed systems, Windows virtual disks, Linux virtual disks, ISOs, Restart, Power off).
+  Details and the two theme pitfalls are in `grub/README.md`.
+- **Each Windows has a direct line.** Windows' boot manager reads its settings from the folder it is
+  started from, so each Windows gets its own small folder with one choice and no countdown. No second menu.
+- **A live Ubuntu ISO** boots straight off the Windows drive.
+- **Linux Mint runs from a 15 GB disk file on the Windows drive.** The Debian-family recipe now opens a
+  Windows drive as the host (`ntfs3`). One session: desktop reached, a file written, clean restart, and
+  Windows then started with no disk check (drive not marked dirty, no NTFS warnings logged).
+  That is one short session, not a soak test.
+- **The quiet install works.** A Windows built with `newvhd -User` asked no questions on first start and
+  handed the default back to the usual Windows by itself.
+
+Rules that came out of it:
+- Hibernation and Fast Startup must be off before Linux writes to a Windows drive. The helper should check.
+- Never shrink a Windows drive from Linux. Shrink it from Windows.
+- 15 GB is too small for a desktop system of either kind; 30 GB is a sensible default.
