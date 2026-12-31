@@ -7,7 +7,7 @@
     nostick.py clear             forget a one-time choice
     nostick.py go ID             start ID once: set it, then restart this machine in a few seconds
     nostick.py windows           (Windows PC) the Windows disk files the menu has lines for
-    nostick.py fresh NAME        (Windows PC) a fresh Windows 11: a new copy of the template disk, added to the menu
+    nostick.py fresh NAME [DISK] (Windows PC) a fresh Windows 11: a new copy of the template disk (or of DISK), added to the menu
     nostick.py unfresh NAME      (Windows PC) take that Windows out of the menus again (its disk file is kept)
 
 Answers are JSON on one line. Works on a Windows PC with No-Stick's own menu (run it elevated) and on a Linux PC
@@ -125,7 +125,8 @@ def main():
         if not os.path.exists(script): fail(script + " is missing.")
         mode = {"fresh": "new", "unfresh": "remove", "windows": "list"}[cmd]
         if mode != "list" and len(a) < 2: fail(f"{cmd} needs a short name.")
-        r = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, mode] + a[1:2])
+        extra = ["-Template", a[2]] if mode == "new" and len(a) > 2 else []      # another set-up disk to copy
+        r = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, mode] + a[1:2] + extra)
         line = (r.stdout.strip().splitlines() or [""])[-1]
         try: out(json.loads(line), r.returncode)
         except ValueError: fail((r.stdout + r.stderr).strip()[-300:] or "No answer from the Windows helper.")
