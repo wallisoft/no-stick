@@ -131,9 +131,9 @@ ordered() {   # scan lines in, the same lines out with the user's titles and in 
         { if ($2 in t) $3 = t[$2]; r = ($2 in ord) ? ord[$2] : 100000 + NR; print r "\t" $0 }' | sort -n -s -k1,1 | cut -f2-
 }
 
-parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED   (a read-only look)
+parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED|FREE   (a read-only look)
     lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"$4"|"$5}' | while IFS='|' read n size fs label; do
-        what=""; used=""
+        what=""; used=""; free=""
         case "$fs" in ntfs) o="-t ntfs3 -o ro" ;; ext4) o="-t ext4 -o ro,noload" ;; vfat) o="-t vfat -o ro" ;; *) o="" ;; esac
         if [ -n "$o" ]; then
             m=$M/part; mkdir -p $m
@@ -143,12 +143,13 @@ parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED   (a r
                 [ -f $m/etc/os-release ] && what=$(. $m/etc/os-release; echo "$PRETTY_NAME")
                 [ -d $m/NoStick ] && what="${what:+$what, }No-Stick library"
                 used=$(df -h --output=used $m 2>/dev/null | tail -1 | tr -d ' ')
+                free=$(df -h --output=avail $m 2>/dev/null | tail -1 | tr -d ' ')
                 umount $m 2>/dev/null || umount -l $m
             fi
         fi
         [ -z "$fs" ] && what="no filesystem"
         [ "$fs" = swap ] && what="Linux swap"
-        echo "$n|$size|${fs:-none}|$label|$what|$used"
+        echo "$n|$size|${fs:-none}|$label|$what|$used|$free"
     done
 }
 

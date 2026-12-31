@@ -826,20 +826,20 @@ NS_PARTS = {}
 do
     if NS_OS then
         for line in (run("nostick-lib parts 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
-            local n, size, fs, label, what, used = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
-            if n then NS_PARTS[#NS_PARTS + 1] = {name = n, size = size, fs = fs, label = label, what = what, used = used or ""} end
+            local n, size, fs, label, what, used, free = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|?([^|]*)|?(.*)$")
+            if n then NS_PARTS[#NS_PARTS + 1] = {name = n, size = size, fs = fs, label = label, what = what, used = used or "", free = free or ""} end
         end
     else
-        for line in (run("lsblk -Pno NAME,TYPE,SIZE,FSTYPE,LABEL,FSUSED,MOUNTPOINT 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
+        for line in (run("lsblk -Pno NAME,TYPE,SIZE,FSTYPE,LABEL,FSUSED,FSAVAIL,MOUNTPOINT 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
             local f = {}
             for k, v in line:gmatch('(%u+)="([^"]*)"') do f[k] = v end
             if f.TYPE == "part" then
                 local what = (f.MOUNTPOINT ~= "" and f.MOUNTPOINT) and ((f.MOUNTPOINT == "[SWAP]") and "Linux swap" or ("in use at " .. f.MOUNTPOINT)) or ""
-                NS_PARTS[#NS_PARTS + 1] = {name = f.NAME, size = f.SIZE, fs = (f.FSTYPE ~= "" and f.FSTYPE or "none"), label = f.LABEL or "", what = what, used = f.FSUSED or ""}
+                NS_PARTS[#NS_PARTS + 1] = {name = f.NAME, size = f.SIZE, fs = (f.FSTYPE ~= "" and f.FSTYPE or "none"), label = f.LABEL or "", what = what, used = f.FSUSED or "", free = f.FSAVAIL or ""}
             end
         end
     end
-    local fmt = "%-12s %8s %8s   %-7s %-16s %s"
+    local fmt = "%-12s %8s %8s %8s   %-7s %-16s %s"
     Vml("CreateControl", "Border", "prow0", "partRows")
     Vml("SetProperty", "prow0", "Padding", "8,6,8,6")
     Vml("SetProperty", "prow0", "Background", "#E5E7EB")
@@ -847,7 +847,7 @@ do
     Vml("SetProperty", "ptx0", "FontFamily", "monospace")
     Vml("SetProperty", "ptx0", "FontSize", "14")
     Vml("SetProperty", "ptx0", "FontWeight", "Bold")
-    Vml("SetProperty", "ptx0", "Text", string.format(fmt, "Partition", "Size", "Used", "Format", "Label", "What is on it"))
+    Vml("SetProperty", "ptx0", "Text", string.format(fmt, "Partition", "Size", "Used", "Free", "Format", "Label", "What is on it"))
     for i, pt in ipairs(NS_PARTS) do
         local row, tx = "prow" .. i, "ptx" .. i
         Vml("CreateControl", "Border", row, "partRows")
@@ -857,7 +857,7 @@ do
         Vml("CreateControl", "TextBlock", tx, row)
         Vml("SetProperty", tx, "FontFamily", "monospace")
         Vml("SetProperty", tx, "FontSize", "14")
-        Vml("SetProperty", tx, "Text", string.format(fmt, pt.name, pt.size, (pt.used ~= "" and pt.used or "-"), pt.fs:sub(1, 7), pt.label:sub(1, 16), pt.what))
+        Vml("SetProperty", tx, "Text", string.format(fmt, pt.name, pt.size, (pt.used ~= "" and pt.used or "-"), (pt.free ~= "" and pt.free or "-"), pt.fs:sub(1, 7), pt.label:sub(1, 16), pt.what))
     end
     local can = (NS_PSEL and NS_PARTS[NS_PSEL]) and "true" or "false"
     for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", can) end
