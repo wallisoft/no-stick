@@ -14,13 +14,20 @@ Works:
 - The page draws at 1920x1080 and lists every drive and library item on the PC (read-only look).
 - Userspace takes 1.7 s. The kernel stage takes 7 s (general-purpose start-up bundle, all drivers).
 
+Found and fixed on the real PC (31 Dec, later):
+- **"Mouse and keyboard do nothing" was not an input fault.** A kiosk window manager fought the app over
+  every dialog (both at 60-80% processor, dialog impossible to close). Without a window manager, dialogs
+  open and close and the real mouse and keyboard work.
+- **Dark screen after the graphics driver takes over:** `session` now switches each output off and on
+  and picks the biggest mode. A workaround, not a cure.
+- **Full screen:** the page is sized to the screen at start; the runtime adds a 34-pixel strip of its own.
+
 Does not work yet:
-- **Mouse clicks and keyboard do nothing in the page**, although the graphics server lists the devices.
-- **The screen went black when the graphics driver took over** and needed the output switching off and
-  on by hand. The kernel logged an AMD display timeout at that moment.
 - Buttons ignore the colours set in the page (the runtime draws them in its light scheme).
 - Three of the four tiles only describe what they will do.
-- The existing No-Stick app says it cannot run here, because it looks for a Linux PC's GRUB.
+- The existing No-Stick app says it cannot run here, because it looks for a Linux PC's GRUB, so its
+  buttons are switched off.
+- The image on the test PC has not been rebuilt with these fixes; they were applied to the running system.
 
 To make it a mouse-driven boot chooser it needs: input fixed, a clean screen handover, the kernel stage
 cut down (small start-up bundle, no service manager), and a way to start the chosen system.

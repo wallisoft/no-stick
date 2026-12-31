@@ -1,0 +1,17 @@
+#!/bin/sh
+# No-Stick OS session: wake the screen, then start the page sized to it. No window manager (it fought the app's dialogs).
+xset s off -dpms 2>/dev/null
+# The AMD driver can leave the screen dark after taking over from the firmware; switching each output off and on brings it back.
+for o in $(xrandr 2>/dev/null | awk '/ connected/{print $1}'); do xrandr --output "$o" --off; done
+sleep 1
+for o in $(xrandr 2>/dev/null | awk '/ connected/{print $1}'); do
+  # the biggest mode the screen offers (its "preferred" one is not always read back correctly after the switch)
+  M=$(xrandr 2>/dev/null | awk -v o="$o" '$1==o{f=1;next} f&&/^[A-Za-z]/{f=0} f{split($1,a,"x"); if(a[1]*a[2]>best){best=a[1]*a[2]; m=$1}} END{print m}')
+  if [ -n "$M" ]; then xrandr --output "$o" --mode "$M" || xrandr --output "$o" --auto; else xrandr --output "$o" --auto; fi
+done
+sleep 1
+S=$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}'); W=${S%x*}; H=${S#*x}
+[ -n "$W" ] || { W=1280; H=834; }
+H=$((H-34))    # the runtime adds a 34-pixel strip of its own above the page
+sed "s/^Width=1280\$/Width=$W/; s/^Height=800\$/Height=$H/" /opt/nostick-admin/nostick-admin.vml > /run/nostick-admin.vml
+exec /opt/vml/vml /run/nostick-admin.vml
