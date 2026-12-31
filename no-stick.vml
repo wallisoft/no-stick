@@ -29,14 +29,14 @@ Parent=NoStick
 @Border Header
 Parent=Root
 DockPanel.Dock=Top
-Height=42
+Height=54
 Background=#1E3A8A
 Padding=18,0
 
 @TextBlock Title
 Parent=Header
 Text=No-Stick
-FontSize=18
+FontSize=23
 FontWeight=Bold
 Foreground=White
 VerticalAlignment=Center
@@ -44,7 +44,7 @@ VerticalAlignment=Center
 @Border Sidebar
 Parent=Root
 DockPanel.Dock=Right
-Width=205
+Width=270
 Background=#F9FAFB
 BorderBrush=#E5E7EB
 BorderThickness=1,0,0,0
@@ -57,9 +57,10 @@ Margin=14,10,14,12
 Parent=SideDock
 DockPanel.Dock=Bottom
 Content=Delete...
-Height=30
+Height=39
 Margin=0,10,0,0
 OnClick=DeleteItem
+FontSize=13
 
 @StackPanel Buttons
 Parent=SideDock
@@ -68,7 +69,7 @@ Spacing=5
 @TextBlock LibManageLabel
 Parent=Buttons
 Text=LIBRARY
-FontSize=10
+FontSize=13
 FontWeight=Bold
 Foreground=#2563EB
 
@@ -79,23 +80,26 @@ Background=#2563EB
 Foreground=White
 Padding=10,5
 OnClick=Download
+FontSize=13
 
 @Button btnAddIso
 Parent=Buttons
 Content=Add an ISO I have...
 Padding=10,5
 OnClick=AddIso
+FontSize=13
 
 @Button btnNewVhd
 Parent=Buttons
 Content=New empty VHD...
 Padding=10,5
 OnClick=NewVhd
+FontSize=13
 
 @TextBlock DoLabel
 Parent=Buttons
 Text=WITH THE SELECTED ISO
-FontSize=10
+FontSize=13
 FontWeight=Bold
 Foreground=#2563EB
 Margin=0,6,0,0
@@ -105,23 +109,26 @@ Parent=Buttons
 Content=Try it live
 Padding=10,5
 OnClick=TryLive
+FontSize=13
 
 @Button btnInstallVhd
 Parent=Buttons
 Content=Install to a VHD...
 Padding=10,5
 OnClick=InstallVhd
+FontSize=13
 
 @Button btnInstallPart
 Parent=Buttons
 Content=Install to a partition...
 Padding=10,5
 OnClick=InstallPartition
+FontSize=13
 
 @TextBlock VhdLabel
 Parent=Buttons
 Text=WITH THE SELECTED VHD
-FontSize=10
+FontSize=13
 FontWeight=Bold
 Foreground=#2563EB
 Margin=0,6,0,0
@@ -131,29 +138,33 @@ Parent=Buttons
 Content=Boot now
 Padding=10,5
 OnClick=BootNow
+FontSize=13
 
 @Button btnBootRestart
 Parent=Buttons
 Content=Boot at restart
 Padding=10,5
 OnClick=BootRestart
+FontSize=13
 
 @Button btnBackup
 Parent=Buttons
 Content=Back up...
 Padding=10,5
 OnClick=BackupVhd
+FontSize=13
 
 @Button btnRestore
 Parent=Buttons
 Content=Restore...
 Padding=10,5
 OnClick=RestoreVhd
+FontSize=13
 
 @TextBlock MenuLabel
 Parent=Buttons
 Text=BOOT MENU
-FontSize=10
+FontSize=13
 FontWeight=Bold
 Foreground=#2563EB
 Margin=0,6,0,0
@@ -163,12 +174,14 @@ Parent=Buttons
 Content=Auto-boot: off
 Padding=10,5
 OnClick=SetTimeout
+FontSize=13
 
 @Button btnRepair
 Parent=Buttons
 Content=Repair boot
 Padding=10,5
 OnClick=RepairBoot
+FontSize=13
 
 @DockPanel Main
 Parent=Root
@@ -178,7 +191,7 @@ Margin=14,10,14,12
 Parent=Main
 DockPanel.Dock=Top
 Text=Your library
-FontSize=13
+FontSize=17
 FontWeight=Bold
 Foreground=#111827
 Margin=0,0,0,4
@@ -186,7 +199,7 @@ Margin=0,0,0,4
 @Border StatusWrap
 Parent=Main
 DockPanel.Dock=Bottom
-Height=30
+Height=38
 Background=#F3F4F6
 BorderBrush=#E5E7EB
 BorderThickness=1,1,1,1
@@ -197,7 +210,7 @@ Margin=0,6,0,0
 Parent=StatusWrap
 Text=Loading...
 Foreground=#4B5563
-FontSize=11
+FontSize=14
 VerticalAlignment=Center
 
 @Border JobBar
@@ -230,6 +243,7 @@ Parent=JobHead
 Content=Cancel
 Padding=10,2
 OnClick=JobCancel
+FontSize=13
 
 @ListBox joblog
 Parent=JobCol
@@ -242,6 +256,7 @@ FontFamily=monospace
 Parent=Main
 Background=#FFFFFF
 Accent=#2563EB
+FontSize=13
 
 @TabPage pLibrary
 Parent=libTabs
@@ -255,8 +270,8 @@ Header=Boot menu
 Parent=pMenu
 Canvas.Left=0
 Canvas.Top=0
-Width=1112
-Height=562
+Width=1046
+Height=540
 Anchor=Top,Bottom,Left,Right
 Background=White
 HorizontalScrollBarVisibility=Disabled
@@ -269,8 +284,8 @@ Background=White
 Parent=pLibrary
 Canvas.Left=0
 Canvas.Top=0
-Width=1112
-Height=562
+Width=1046
+Height=540
 Anchor=Top,Bottom,Left,Right
 Background=White
 BorderBrush=#9CA3AF
@@ -558,15 +573,15 @@ for i, item in ipairs(LIBRARY) do
     local n = i - 1
     local row, line, st, tx = "row" .. n, "line" .. n, "st" .. n, "tx" .. n
     Vml("CreateControl", "Border", row, "libRows")
-    Vml("SetProperty", row, "Padding", "8,3,8,3")
+    Vml("SetProperty", row, "Padding", "8,5,8,5")
     Vml("SetEvent", row, "OnPointerPressed", "RowPressed")
     -- (a DockPanel, not a horizontal StackPanel: a StackPanel's direction is fixed when it is created,
     --  and CreateControl makes it before any property can be set)
     Vml("CreateControl", "DockPanel", line, row)
     Vml("CreateControl", "Button", st, line)
     Vml("SetProperty", st, "DockPanel.Dock", "Left")
-    Vml("SetProperty", st, "Width", "16")
-    Vml("SetProperty", st, "Height", "16")
+    Vml("SetProperty", st, "Width", "20")
+    Vml("SetProperty", st, "Height", "20")
     Vml("SetProperty", st, "VerticalAlignment", "Center")
     if item.kind == "BAK" or item.part or (NS_OS and not item.prepared) then
         Vml("SetProperty", st, "Background", "#E5E7EB")
@@ -588,6 +603,7 @@ for i, item in ipairs(LIBRARY) do
     end
     Vml("CreateControl", "TextBlock", tx, line)
     Vml("SetProperty", tx, "FontFamily", "monospace")
+    Vml("SetProperty", tx, "FontSize", "14")
     Vml("SetProperty", tx, "VerticalAlignment", "Center")
     Vml("SetProperty", tx, "Margin", "10,0,0,0")
     Vml("SetProperty", tx, "Text", string.format("%-4s %-36s %s", item.kind, item.name, item.detail))
@@ -611,6 +627,7 @@ do
             local name = "mrow" .. k; k = k + 1
             Vml("CreateControl", "TextBlock", name, "menuRows")
             Vml("SetProperty", name, "FontFamily", "monospace")
+            Vml("SetProperty", name, "FontSize", "14")
             Vml("SetProperty", name, "Margin", "10,4,10,4")
             local mark = (id ~= "" and id == NS_DEFAULT) and "   <- starts by default" or ""
             Vml("SetProperty", name, "Text", ((ind or "") ~= "" and "        " or "") .. title .. mark)
