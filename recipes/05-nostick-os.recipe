@@ -1,0 +1,21 @@
+# name: No-Stick OS
+# tested: in an emulator, from an ext4 drive (31 Dec 2026); not yet on a real Linux PC
+# The No-Stick OS image (os/ in this repository): a small live system that opens the No-Stick app.
+# It is never installed; it only ever runs live, from its ISO, so this recipe has a live part and nothing else.
+
+recipe_detect() { return 1; }
+recipe_install() { return 1; }
+
+recipe_live() {
+    # its ISO holds only /live (kernel, initrd, one squashfs); newer images also carry a /nostick-os marker
+    [ -f "$M/live/filesystem.squashfs" ] && [ -f "$M/live/vmlinuz" ] && [ -f "$M/live/initrd.img" ] || return 1
+    if [ ! -f "$M/nostick-os" ]; then
+        [ ! -d "$M/dists" ] && [ ! -d "$M/isolinux" ] && [ ! -d "$M/boot" ] && [ ! -d "$M/EFI" ] || return 1
+    fi
+    K=/live/vmlinuz
+    I=/live/initrd.img
+    # nsiso= is the image's own way of finding its ISO on any drive (ext4, NTFS or FAT), read-only
+    ARGS="boot=live nsiso=$REL live-media=/dev/loop7 quiet splash loglevel=3 vt.global_cursor_default=0"
+    KIND="No-Stick OS"
+    return 0
+}

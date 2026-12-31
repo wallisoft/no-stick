@@ -1962,8 +1962,10 @@ do_iso() {
         echo "No-Stick has no recipe that can live-boot this ISO yet."; exit 4
     fi
 
+    LABEL="Live: $TITLE"
+    if [ "$KIND" = "No-Stick OS" ]; then LABEL="No-Stick admin"; fi
     cat > "$SIDE" << NSENTRY
-menuentry "Live: $TITLE" --id "$ID" {
+menuentry "$LABEL" --id "$ID" {
     insmod part_gpt
     insmod part_msdos
     insmod ext2

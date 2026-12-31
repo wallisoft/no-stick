@@ -62,6 +62,7 @@ sudo chroot $R apt-get clean
 rm -rf $N/iso && mkdir -p $N/iso/live
 sudo cp $R/boot/vmlinuz-* $N/vmlinuz; sudo cp $R/boot/initrd.img-* $N/initrd.img; sudo chown $USER $N/vmlinuz $N/initrd.img
 cp $N/vmlinuz $N/iso/live/vmlinuz; cp $N/initrd.img $N/iso/live/initrd.img
+echo "No-Stick OS $OSV" > $N/iso/nostick-os      # how the app's recipes know this ISO
 sudo mksquashfs $R $N/iso/live/filesystem.squashfs -comp zstd -Xcompression-level 15 -noappend -e boot/initrd.img-* >/dev/null
 xorriso -as mkisofs -quiet -V NOSTICKOS -o $N/${NSOS_ISO:-nostick-os-test.iso} $N/iso 2>&1 | tail -1
 ls -la --block-size=M $N/${NSOS_ISO:-nostick-os-test.iso} $N/iso/live/filesystem.squashfs | awk '{print $5,$9}'

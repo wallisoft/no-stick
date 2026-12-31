@@ -23,6 +23,13 @@ dependable way to reach the menu editor: it works even when neither Windows nor 
 
 Downloading distros and installing to disk files are done from the app on Linux for now, not from inside the OS.
 
+## On a Linux PC
+
+Put the image in your library (`~/.no-stick/isos/nostick-os.iso`, or **Add an ISO**) and tick it into the boot
+menu: it appears as **No-Stick admin**. This has been tested in an emulator from an ext4 drive, not yet on a real
+Linux PC. Started that way it shows your partitions and gives you a shell, but it does not yet list a Linux
+library kept in `~/.no-stick`; the menu editor for a Linux PC is in the desktop app.
+
 ## Versions
 
 The OS has its own version, shown in Settings with the Debian release and kernel. It should change rarely. The
