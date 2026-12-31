@@ -4,6 +4,7 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); OUT=${1:-$HERE/../dist}; W=$(mktemp -d)
 mkdir -p "$OUT" "$W/no-stick-windows/theme"
+OUT=$(cd "$OUT" && pwd)      # a folder given as "dist" means dist in the folder this was started from
 ( cd "$HERE/grub" && grub-mkstandalone -O x86_64-efi -o "$W/no-stick-windows/grubx64.efi" \
     --modules="part_gpt part_msdos fat ntfs search chain configfile loopback iso9660 linux normal echo reboot halt all_video gfxterm" \
     "boot/grub/grub.cfg=embed.cfg" )
