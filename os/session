@@ -13,6 +13,8 @@ sleep 1
 S=$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}'); W=${S%x*}; H=${S#*x}
 [ -n "$W" ] || { W=1280; H=834; }
 H=$((H-34))    # the runtime adds a 34-pixel strip of its own above the page
+# Kato, if this PC was told to remember its settings: join the group with nobody at the keyboard
+if [ -x /opt/kato/kato.bin ] && nostick-lib kato load >/dev/null 2>&1; then systemctl start kato-input; fi
 # an ordinary small window manager: windows take the keyboard, can be closed, and open centred
 openbox --config-file /opt/nostick-admin/openbox.xml &
 exec /opt/vml/vml /root/.vml/apps/no-stick/no-stick.vml

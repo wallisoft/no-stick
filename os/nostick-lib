@@ -9,6 +9,7 @@
 #   nostick-lib rename ID [TITLE] | move ID up|down      rename a line, or move it within its part of the menu
 #   nostick-lib action add TITLE COMMANDS | action remove ID      your own actions in the menu (Restart, Power off
 #                               and Firmware settings come built in)
+#   nostick-lib kato load|save|forget|remembered     Kato's settings on the boot partition (only if the user asks)
 #   nostick-lib next [ID]       start ID once at the next restart (no ID = cancel)
 # Drives are opened read-only. Only `write` changes anything, and only \EFI\NoStick\nostick.cfg.
 # KIND: win (a Windows with its own folder on the boot partition), efi (an installed system's loader),
@@ -331,6 +332,31 @@ setnext() {   # $1 = ID to start once at the next restart (empty = cancel)
     [ -n "$path" ] && echo "At the next restart this PC starts: $path" || echo "One-time choice cancelled."
 }
 
+kato() {   # Kato's settings for this PC, kept on its boot partition when the user asks for that
+    E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
+    case "$1" in
+    load)      # at start-up: bring back the name, passphrase and this machine's identity, if they were remembered
+        mount -t vfat -o ro /dev/$E $M/esp
+        if [ -f $M/esp/EFI/NoStick/kato/service.env ]; then
+            mkdir -p /etc/kato /root/.config/kato
+            tr -d '\r' < $M/esp/EFI/NoStick/kato/service.env > /etc/kato/service.env; chmod 600 /etc/kato/service.env
+            for f in cert.pem key.pem config.json; do [ -f $M/esp/EFI/NoStick/kato/$f ] && cp $M/esp/EFI/NoStick/kato/$f /root/.config/kato/; done
+            chmod 600 /root/.config/kato/key.pem 2>/dev/null
+            umount $M/esp; echo "loaded"
+        else umount $M/esp; exit 1; fi ;;
+    save)      # remember them on this PC (plain text on the boot partition: anyone who can start this PC can read them)
+        [ -f /etc/kato/service.env ] || { echo "Kato has not been set up yet."; exit 1; }
+        mount -t vfat -o rw /dev/$E $M/esp; mkdir -p $M/esp/EFI/NoStick/kato
+        cp /etc/kato/service.env $M/esp/EFI/NoStick/kato/service.env
+        for f in cert.pem key.pem config.json; do [ -f /root/.config/kato/$f ] && cp /root/.config/kato/$f $M/esp/EFI/NoStick/kato/; done
+        sync; umount $M/esp; echo "remembered" ;;
+    forget)
+        mount -t vfat -o rw /dev/$E $M/esp; rm -rf $M/esp/EFI/NoStick/kato; sync; umount $M/esp; echo "forgotten" ;;
+    remembered)
+        mount -t vfat -o ro /dev/$E $M/esp; [ -f $M/esp/EFI/NoStick/kato/service.env ] && r=yes || r=no; umount $M/esp; echo $r ;;
+    esac
+}
+
 case "$1" in
     scan) loadconf; scan | ordered ;;
     menu) menu ;;
@@ -339,6 +365,7 @@ case "$1" in
     rename) setconf title "$2" "$3" ;;
     move) domove "$2" "$3" ;;
     action) action "$2" "$3" "$4" ;;
+    kato) kato "$2" ;;
     conf) loadconf; cat $CONF ;;
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;

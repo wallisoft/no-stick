@@ -2083,7 +2083,41 @@ LUA
 @Script CfgKato
 Interpreter=lua
 <<LUA
-Vml("InfoDialog", "Not built yet.\n\nKato installs as an ordinary user with a desktop tray, and the No-Stick OS has neither, so it needs its own way of running here.", "Kato")
+-- Kato, running with no desktop: this PC joins your Kato group so another PC's keyboard and mouse can drive it.
+if not NS_OS then return Vml("InfoDialog", "On your own system, install Kato from kato.vml.onl. This switch is for the No-Stick OS.", "Kato") end
+if Vml("Shell", "test -x /opt/kato/kato.bin && echo yes"):match("yes") == nil then
+    return Vml("InfoDialog", "This build of the No-Stick OS does not have Kato in it.", "Kato")
+end
+local on = Vml("Shell", "systemctl is-active kato-input 2>/dev/null"):match("^active") ~= nil
+local has = Vml("Shell", "grep -q '^KATO_PASSPHRASE=' /etc/kato/service.env 2>/dev/null && echo yes"):match("yes") ~= nil
+local kept = Vml("Shell", "nostick-lib kato remembered 2>/dev/null"):match("yes") ~= nil
+if on and has then
+    local say = "Kato is running here and has a passphrase." .. (kept and "\nIts settings are remembered on this PC." or "\nIts settings last until this PC restarts.") .. "\n\nChange them?"
+    if Vml("ConfirmDialog", say, "Kato") ~= "true" then
+        if kept and Vml("ConfirmDialog", "Forget Kato's settings on this PC?\n\nKato keeps running until the restart, and will not start by itself next time.", "Kato") == "true" then
+            Vml("Shell", "nostick-lib kato forget")
+        end
+        return
+    end
+end
+local name = Vml("PromptDialog", "Kato", "This PC's name in your Kato group:", (Vml("Shell", "sed -n 's/^KATO_NAME=//p' /etc/kato/service.env 2>/dev/null | head -1"):gsub("%s+$", "")))
+if not name or name == "" then return end
+name = name:gsub("[^%w%-_ ]", "")
+local pass = Vml("PromptDialog", "Kato", "Your Kato passphrase (at least 8 characters). It is shown as you type:", "")
+if not pass or #pass < 8 then return Vml("InfoDialog", "The passphrase needs at least 8 characters. Nothing was changed.", "Kato") end
+-- written straight to the file, never put on a command line
+local f = io and io.open and io.open("/etc/kato/service.env", "w")
+if not f then return Vml("InfoDialog", "The settings file could not be written from here, so nothing was changed.", "Kato") end
+f:write("KATO_NAME=" .. name .. "\n")
+f:write('KATO_PASSPHRASE="' .. pass:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"\n')
+f:close()
+pass = nil
+Vml("Shell", "chmod 600 /etc/kato/service.env; systemctl restart kato-input")
+local ok = Vml("Shell", "sleep 3; systemctl is-active kato-input"):match("^active") ~= nil
+if not ok then return Vml("InfoDialog", "Kato did not start. Its last words:\n\n" .. (Vml("Shell", "journalctl -u kato-input --no-pager -n 4 | cut -c40-160") or ""), "Kato") end
+if Vml("ConfirmDialog", "Kato is running as '" .. name .. "'.\n\nRemember these settings on this PC, so it joins by itself every time the No-Stick OS starts?\n\nThey are kept in plain text on its boot partition: anyone who can start this PC from a stick could read the passphrase.", "Kato") == "true" then
+    Vml("Shell", "nostick-lib kato save")
+end
 LUA
 
 @Script CfgShell
