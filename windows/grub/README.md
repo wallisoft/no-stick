@@ -17,3 +17,22 @@ Found the hard way: set `root` to the boot partition before `chainloader`. Handi
 because Windows' boot manager is not told which partition it came from.
 
 Tested on one PC with Secure Boot off. An unsigned loader will not start with Secure Boot on.
+
+## Looks and layout
+
+`theme/` holds the theme (background, highlight bar, `theme.txt`). The four fonts are made with
+`grub-mkfont` from DejaVu (Sans 16 and 24, Sans Mono 16, Sans Bold 44 limited to plain letters).
+
+Two things the theme needs or the menu drops back to plain text:
+- load `efi_gop` only, not `all_video`;
+- name the screen font: `set gfxterm_font="DejaVu Sans Mono Regular 16"`.
+
+`export theme` (and `gfxmode`, `gfxterm_font`) so submenus keep the look.
+
+## A direct line for each Windows
+
+Windows' boot manager reads its settings from the folder it is started from. So each Windows gets
+`\EFI\NoStick\win-NAME\` holding a copy of `bootmgfw.efi` and a copy of the boot settings
+(`bcdedit /export`) cut down to that one Windows with no countdown. Picking its line goes straight in.
+The copies are snapshots: refresh them after a Windows update replaces the boot manager, or when a
+Windows disk is added or removed.
