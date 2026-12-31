@@ -1,7 +1,7 @@
 #!/bin/bash
 # No-Stick OS: add the Visualised runtime and the No-Stick app, start it full-screen, pack a test ISO
 set -e
-N=$HOME/tmp/nsos; R=$N/root
+N=${NSOS_DIR:-$HOME/tmp/nsos}; R=$N/root; REPO=$HOME/projects/no-stick/os
 sudo mkdir -p $R/opt $R/root/.vml/apps/no-stick
 sudo rsync -a --delete $HOME/.local/opt/vml/ $R/opt/vml/
 sudo rsync -a --exclude .git --exclude site --exclude windows --exclude os $HOME/projects/no-stick/ $R/root/.vml/apps/no-stick/
@@ -52,7 +52,7 @@ WantedBy=multi-user.target
 UNIT
 sudo chroot $R systemctl enable nostick-ui.service nostick-debug.service >/dev/null 2>&1
 sudo chroot $R systemctl mask getty@tty1.service >/dev/null 2>&1
-sudo install -m 755 $N/nsiso-hook $R/etc/initramfs-tools/scripts/init-premount/nostick-iso
+sudo install -m 755 $REPO/nsiso-hook $R/etc/initramfs-tools/scripts/init-premount/nostick-iso
 grep -q "^loop$" $R/etc/initramfs-tools/modules || echo loop | sudo tee -a $R/etc/initramfs-tools/modules >/dev/null
 grep -q "^ntfs3$" $R/etc/initramfs-tools/modules || echo ntfs3 | sudo tee -a $R/etc/initramfs-tools/modules >/dev/null
 for d in dev proc sys; do sudo mount --bind /$d $R/$d; done
@@ -63,6 +63,6 @@ rm -rf $N/iso && mkdir -p $N/iso/live
 sudo cp $R/boot/vmlinuz-* $N/vmlinuz; sudo cp $R/boot/initrd.img-* $N/initrd.img; sudo chown $USER $N/vmlinuz $N/initrd.img
 cp $N/vmlinuz $N/iso/live/vmlinuz; cp $N/initrd.img $N/iso/live/initrd.img
 sudo mksquashfs $R $N/iso/live/filesystem.squashfs -comp zstd -Xcompression-level 15 -noappend -e boot/initrd.img-* >/dev/null
-xorriso -as mkisofs -quiet -V NOSTICKOS -o $N/nostick-os-test.iso $N/iso 2>&1 | tail -1
-ls -la --block-size=M $N/nostick-os-test.iso $N/iso/live/filesystem.squashfs | awk '{print $5,$9}'
+xorriso -as mkisofs -quiet -V NOSTICKOS -o $N/${NSOS_ISO:-nostick-os-test.iso} $N/iso 2>&1 | tail -1
+ls -la --block-size=M $N/${NSOS_ISO:-nostick-os-test.iso} $N/iso/live/filesystem.squashfs | awk '{print $5,$9}'
 echo STAGE2-DONE

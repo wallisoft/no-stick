@@ -1,7 +1,7 @@
 #!/bin/bash
 # No-Stick OS: a real pointer (small X server + kiosk window manager) and a quiet start-up screen with a progress bar
 set -e
-N=$HOME/tmp/nsos; R=$N/root
+N=${NSOS_DIR:-$HOME/tmp/nsos}; R=$N/root; REPO=$HOME/projects/no-stick/os
 for d in dev proc sys; do sudo mount --bind /$d $R/$d; done
 trap 'for d in sys proc dev; do sudo umount $R/$d 2>/dev/null; done' EXIT
 sudo cp /etc/resolv.conf $R/etc/resolv.conf
@@ -12,7 +12,7 @@ sudo chroot $R env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-ins
   libxcb-xinerama0 libxcb-sync1 libxcb-xfixes0 libxcb-shm0 libxcb-render0 libxkbcommon-x11-0 libx11-xcb1 \
   plymouth plymouth-label 2>&1 | grep -E '^E:|upgraded,|Setting up plymouth ' | tail -3
 sudo mkdir -p $R/usr/share/plymouth/themes/nostick $R/etc/X11/xorg.conf.d
-sudo cp $N/ply/* $R/usr/share/plymouth/themes/nostick/
+sudo cp $REPO/plymouth/* $R/usr/share/plymouth/themes/nostick/
 sudo chroot $R plymouth-set-default-theme nostick
 sudo tee $R/etc/X11/xorg.conf.d/10-nostick.conf >/dev/null <<'X'
 Section "Device"
@@ -27,8 +27,7 @@ Section "ServerFlags"
     Option "OffTime" "0"
 EndSection
 X
-sudo cp $N/session.new  # = os/session in the repo; $R/opt/nostick-admin/session
+sudo mkdir -p $R/opt/nostick-admin
+sudo install -m 755 $REPO/session $R/opt/nostick-admin/session
 sudo chmod 755 $R/opt/nostick-admin/session
-sudo sed -i 's|^Environment=QT_QPA_PLATFORM=linuxfb|Environment=QT_QPA_PLATFORM=xcb|; s|^ExecStart=.*|ExecStartPre=-/usr/bin/plymouth quit\nExecStart=/usr/bin/xinit /opt/nostick-admin/session -- :0 vt1 -nolisten tcp|' $R/etc/systemd/system/nostick-ui.service
-grep -E 'QPA_PLATFORM|Exec' $R/etc/systemd/system/nostick-ui.service
 echo STAGE3-DONE
