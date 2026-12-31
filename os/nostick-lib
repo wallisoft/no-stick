@@ -422,6 +422,10 @@ case "$1" in
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;
     original) original ;;
+    firmware)  # the systems in the firmware's start order, first to last (drives and network entries left out)
+        command -v efibootmgr >/dev/null 2>&1 || exit 0
+        mountpoint -q /sys/firmware/efi/efivars 2>/dev/null || mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
+        efibootmgr 2>/dev/null | awk -F'\t' '/^BootOrder:/{split($0,a,": "); n=split(a[2],o,",")} /^Boot....\*/{if ($2 ~ /^HD\(/) name[substr($1,5,4)]=substr($1,11)} END{for(i=1;i<=n;i++) if (o[i] in name) print name[o[i]]}' ;;
     changed)   # "yes" when the menu on the boot partition is not what would be written now
         menu > $M/new.cfg; E=$(esp_dev) || exit 0
         mount -t vfat -o ro /dev/$E $M/esp; tr -d '\r' < $M/esp/EFI/NoStick/nostick.cfg > $M/cur.cfg 2>/dev/null; umount $M/esp

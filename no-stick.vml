@@ -883,7 +883,18 @@ do
         if margin then Vml("SetProperty", name, "Margin", margin) end
     end
     text("mhead1", "menuRows", "No-Stick", 30, "#FFFFFF", "Bold", "60,26,10,0")
-    text("mhead2", "menuRows", "Start anything on this PC. No USB stick.", 13, "#9FB0C3", nil, "60,2,10,18")
+    text("mhead2", "menuRows", "Start anything on this PC. No USB stick.", 13, "#9FB0C3", nil, "60,2,10,10")
+    -- what the PC starts today, read from its firmware: the systems in its start order (drives and network entries left out)
+    local fw = NS_OS and run("nostick-lib firmware 2>/dev/null")
+        or run([==[efibootmgr 2>/dev/null | awk -F'\t' '/^BootOrder:/{split($0,a,": "); n=split(a[2],o,",")} /^Boot....\*/{if ($2 ~ /^HD\(/) name[substr($1,5,4)]=substr($1,11)} END{for(i=1;i<=n;i++) if (o[i] in name) print name[o[i]]}']==])
+    local names = {}
+    for l in (fw .. "\n"):gmatch("([^\n]+)") do names[#names + 1] = #names + 1 .. ". " .. l end
+    if #names > 0 then
+        text("mfw", "menuRows", "This PC starts, in order:   " .. table.concat(names, "     "), 13, "#C8D3DF", nil, "60,0,10,4")
+    end
+    local hookedNow = NS_OS or run("test -e /etc/grub.d/40_nostick && echo yes") == "yes"
+    text("mstate", "menuRows", hookedNow and (NS_OS and "No-Stick's menu:" or "No-Stick's menu, behind the \"No-Stick\" entry in your main boot menu:")
+        or "No-Stick's menu (not in your boot menu yet: press Install boot menu):", 13, "#9FB0C3", nil, "60,0,10,10")
     local lines = NS_OS and run("nostick-lib lines 2>/dev/null") or ""
     for line in (lines .. "\n"):gmatch("([^\n]+)") do
         local level, id, title, flags = line:match("^(%d)|([^|]*)|([^|]*)|(.*)$")

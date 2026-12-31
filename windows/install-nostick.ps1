@@ -177,6 +177,15 @@ function Do-Check {
     if ($r.stop.Count) { Say 'This PC is not ready for No-Stick:'; $r.stop | ForEach-Object { Say "  - $_" } }
     else { Say 'This PC is ready for No-Stick.' }
     $r.warn | ForEach-Object { Say "  note: $_" }
+    if (Test-Admin) {
+        # what the PC starts today: the firmware's start order, by name
+        $names = @()
+        foreach ($id in Get-FwOrder) {
+            $d = (bcdedit /enum $id 2>$null | Select-String '^description') -replace '^description\s+', ''
+            if ($d) { $names += "$d" }
+        }
+        if ($names.Count) { Say ('This PC starts, in order: ' + ($names -join ', ')) }
+    }
     if (Get-MenuId) { Say "No-Stick's menu is already installed here (see: status)." }
     Say 'Nothing has been changed.'
 }
