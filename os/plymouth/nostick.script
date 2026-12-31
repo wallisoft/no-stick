@@ -4,7 +4,7 @@ w = Window.GetWidth(); h = Window.GetHeight();
 title = Image.Text("No-Stick", 1, 1, 1, 1, "DejaVu Sans Bold 34");
 title_s = Sprite(title);
 title_s.SetPosition(w / 2 - title.GetWidth() / 2, h * 0.36, 1);
-sub = Image.Text("Starting No-Stick OS", 0.62, 0.69, 0.76, 1, "DejaVu Sans 14");
+sub = Image.Text("Loading the secure, minimal, Debian-based No-Stick OS live CD", 0.62, 0.69, 0.76, 1, "DejaVu Sans 14");
 sub_s = Sprite(sub);
 sub_s.SetPosition(w / 2 - sub.GetWidth() / 2, h * 0.36 + title.GetHeight() + 14, 1);
 bar_bg = Image("bar-bg.png");
@@ -12,10 +12,15 @@ bar = Image("bar.png");
 bx = w / 2 - bar_bg.GetWidth() / 2; by = h * 0.58;
 bg_s = Sprite(bar_bg); bg_s.SetPosition(bx, by, 1);
 bar_s = Sprite();
-fun progress_cb(duration, progress) {
-    pw = bar.GetWidth() * progress;
+# the bar fills smoothly over two seconds, whatever the start-up is doing (the screen is redrawn about 50 times a second)
+ticks = 0;
+fun refresh_cb() {
+    ticks = ticks + 1;
+    p = ticks / 100;
+    if (p > 1) p = 1;
+    pw = bar.GetWidth() * p;
     if (pw < 2) pw = 2;
     bar_s.SetImage(bar.Scale(pw, bar.GetHeight()));
     bar_s.SetPosition(bx, by, 2);
 }
-Plymouth.SetBootProgressFunction(progress_cb);
+Plymouth.SetRefreshFunction(refresh_cb);
