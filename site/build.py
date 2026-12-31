@@ -95,7 +95,7 @@ home = f'''<div class="hero"><div class="wrap">
 <h1>Boot and install Linux and Windows.<br>No USB stick.</h1>
 <p class="lead">Keep a library of ISOs and virtual disks on your hard drive and start any of them directly on real hardware. Each system is one file you can copy, back up or delete.</p>
 <div class="cta"><a class="primary" href="download.html">Download for Linux</a>{store_btn("ghost")}<a class="ghost" href="help/index.html">Read the help</a></div>
-<img class="shot" src="screenshot.png" alt="The No-Stick window, showing a library of ISOs and virtual disks with boot-menu markers" width="860">
+<img class="shot" src="screenshot.png" alt="The No-Stick window: a library of three installed systems in disk files and four ISOs, with tabs for Partitions and the Boot menu" width="860">
 </div></div>
 <section><div class="wrap">
 <h2>The best of both worlds</h2>
@@ -118,7 +118,18 @@ home = f'''<div class="hero"><div class="wrap">
 <div class="card"><h3>Tested on real hardware</h3><p>Debian, Mint, Ubuntu and Fedora install and boot. <a href="help/linux.html">See the list</a></p></div>
 <div class="card"><h3>Open source</h3><p>The whole app is readable files, including the script that runs as root. <a href="{REPO}">Read it first</a></p></div>
 </div></div></section>
-<section class="download"><div class="wrap">
+<section><div class="wrap">
+<h2>It builds the system for you</h2>
+<p class="sub">Other tools can start a disk file that you built yourself. No-Stick builds it.</p>
+<div class="grid">
+<div class="card"><h3>The installer runs shut away</h3><p>The distro's own installer runs in a throwaway virtual machine (QEMU) that can only see the new disk file. Your real drives are never offered to it.</p></div>
+<div class="card"><h3>Then it runs for real</h3><p>No-Stick prepares the finished system to start on your actual hardware, at full speed, with no virtual machine in the way. <a href="help/performance.html">How fast?</a></p></div>
+<div class="card"><h3>And it keeps working</h3><p>A small hook inside the installed system redoes that preparation after every kernel update. There is nothing to run again by hand.</p></div>
+<div class="card"><h3>You never meet the plumbing</h3><p>No virtual machine to create, no script to run inside the new system, no file to rename. Pick a distro, press Install, tick it into the menu.</p></div>
+</div>
+<p class="note" style="margin-top:18px">Proven for Debian, Ubuntu, Mint and Fedora. The other distros in the list use the same method and are marked untested. <a href="help/faq.html">How this compares with Ventoy</a></p>
+</div></section>
+<section class="download alt"><div class="wrap">
 <h2>Download No-Stick</h2>
 <p class="sub" style="margin-left:auto;margin-right:auto">For Ubuntu, Mint, Debian and similar. Paste this into a terminal:</p>
 {CODE}
