@@ -1,0 +1,190 @@
+#!/bin/sh
+# nostick-lib: what is on this PC, and No-Stick's boot menu written from it.
+#   nostick-lib scan            one line per item:  KIND|ID|TITLE|DEVICE|PATH|STATE|EXTRA
+#   nostick-lib menu            print the boot menu that scan + menu.conf give
+#   nostick-lib write           back up the menu on the boot partition, then write the new one
+# Drives are opened read-only. Only `write` changes anything, and only \EFI\NoStick\nostick.cfg.
+# KIND: win (a Windows with its own folder on the boot partition), efi (an installed system's loader),
+#       iso, img (Linux disk file), vhdx (Windows disk file).
+# menu.conf, beside the menu on the boot partition:  hide=ID   default=ID   timeout=SECONDS
+M=/run/nslib
+mkdir -p $M
+
+esp_dev() {
+    for p in $(lsblk -rno NAME,FSTYPE | awk '$2=="vfat"{print $1}'); do
+        mkdir -p $M/esp; mount -t vfat -o ro /dev/$p $M/esp 2>/dev/null || continue
+        if [ -d $M/esp/EFI/NoStick ]; then umount $M/esp; echo $p; return 0; fi
+        umount $M/esp
+    done
+    return 1
+}
+
+scan() {
+    ESP=$(esp_dev) || ESP=""
+    if [ -n "$ESP" ]; then
+        mount -t vfat -o ro /dev/$ESP $M/esp
+        for d in $M/esp/EFI/NoStick/win-*; do
+            [ -f "$d/bootmgfw.efi" ] || continue
+            id=$(basename "$d"); title=$id; file=""
+            if [ -f "$d/info" ]; then
+                title=$(sed -n 's/^title=//p' "$d/info" | tr -d '\r' | head -1); file=$(sed -n 's/^file=//p' "$d/info" | tr -d '\r' | head -1)
+            fi
+            echo "win|win:$id|${title:-$id}|$ESP|/EFI/NoStick/$id/bootmgfw.efi|ready|$file"
+        done
+        for l in $M/esp/EFI/*/shimx64.efi $M/esp/EFI/*/grubx64.efi; do
+            [ -f "$l" ] || continue
+            n=$(basename "$(dirname "$l")")
+            case "$n" in NoStick|BOOT|Boot|Microsoft) continue ;; esac
+            [ "$(basename "$l")" = grubx64.efi ] && [ -f "$(dirname "$l")/shimx64.efi" ] && continue
+            t=$(echo "$n" | sed 's/^./\U&/')
+            echo "efi|efi:$n|$t|$ESP|/EFI/$n/$(basename "$l")|ready|"
+        done
+        umount $M/esp
+    fi
+    lsblk -rno NAME,TYPE,FSTYPE | awk '($2=="part"||$2=="disk") && ($3=="ntfs"||$3=="ext4") {print $1" "$3}' | while read p t; do
+        case "$t" in ntfs) o="-t ntfs3 -o ro" ;; ext4) o="-t ext4 -o ro,noload" ;; esac
+        m=$M/$p; mkdir -p $m; mount $o /dev/$p $m 2>/dev/null || continue
+        hostuuid=$(blkid -s UUID -o value /dev/$p)
+        for f in $m/NoStick/*.iso $m/Users/*/Downloads/*.iso $m/home/*/.no-stick/isos/*.iso \
+                 $m/NoStick/*.img $m/home/*/.no-stick/vhds/*.img $m/NoStick/*.vhdx; do
+            [ -f "$f" ] || continue
+            b=$(basename "$f"); rel="${f#$m}"
+            case "$b" in
+            *.vhdx) echo "vhdx|vhdx:$b|${b%.vhdx}|$p|$rel|needs a line made in Windows|" ;;
+            *.iso)
+                mkdir -p $M/iso; state="no recipe yet"; fam=""; label=$(blkid -s LABEL -o value "$f" 2>/dev/null)
+                if mount -o loop,ro "$f" $M/iso 2>/dev/null; then
+                    if [ -f $M/iso/live/vmlinuz ] && [ "$label" = NOSTICKOS ]; then fam=nostick; state=ready
+                    elif [ -f $M/iso/casper/vmlinuz ]; then fam=casper; state=ready
+                    elif [ -f $M/iso/live/vmlinuz ] || ls $M/iso/live/vmlinuz-* >/dev/null 2>&1; then fam=debian-live; state="untested on this kind of drive"
+                    elif [ -f $M/iso/images/pxeboot/vmlinuz ]; then fam=fedora; state="untested on this kind of drive"
+                    fi
+                    umount $M/iso
+                fi
+                t=$(echo "${b%.iso}" | sed 's/-desktop-amd64$//; s/-amd64$//; s/_/ /g')
+                echo "iso|iso:$b|$t|$p|$rel|$state|$fam"
+                ;;
+            *.img)
+                state="not prepared"; extra=""
+                L=$(losetup --find --show --partscan --read-only "$f" 2>/dev/null) || L=""
+                if [ -n "$L" ]; then
+                    pt=$(blkid -s PTTYPE -o value $L 2>/dev/null); case "$pt" in gpt) gp=gpt ;; dos) gp=msdos ;; *) gp="" ;; esac
+                    mkdir -p $M/img
+                    for q in ${L}p*; do
+                        [ -b "$q" ] || continue
+                        [ "$(blkid -s TYPE -o value $q 2>/dev/null)" = ext4 ] || continue
+                        mount -t ext4 -o ro,noload $q $M/img 2>/dev/null || continue
+                        if [ -e $M/img/boot/vmlinuz ] && [ -e $M/img/boot/initrd.img ]; then
+                            ru=$(blkid -s UUID -o value $q); n=${q##*p}
+                            pretty=$(. $M/img/etc/os-release 2>/dev/null; echo "$PRETTY_NAME")
+                            hook=$M/img/etc/initramfs-tools/scripts/local-top/nostick
+                            if [ -f $hook ]; then
+                                if [ "$t" = ntfs ] && ! grep -q ntfs3 $hook; then state="prepared for a Linux drive only"; else state=ready; fi
+                            fi
+                            extra="$gp$n;$ru;$hostuuid;$pretty"
+                        fi
+                        umount $M/img; [ -n "$extra" ] && break
+                    done
+                    losetup -d $L
+                fi
+                pr=$(echo "$extra" | cut -d';' -f4)
+                echo "img|img:$b|${pr:-${b%.img}}|$p|$rel|$state|$extra"
+                ;;
+            esac
+        done
+        umount $m 2>/dev/null || umount -l $m
+    done
+}
+
+conf() { [ -f "$CONF" ] && sed -n "s/^$1=//p" "$CONF" | tr -d '\r'; }
+hidden() { conf hide | grep -qxF "$1"; }
+
+entry() {   # one menu line for an item; $1 = indent
+    case "$KIND" in
+    win|efi) printf '%smenuentry "%s" --id "%s" {\n%s  search --no-floppy --file --set=root %s\n%s  chainloader %s\n%s}\n' "$1" "$TITLE" "$ID" "$1" "$WHERE" "$1" "$WHERE" "$1" ;;
+    iso)
+        case "$EXTRA" in
+        casper)  k="(loop)/casper/vmlinuz boot=casper iso-scan/filename=\$isofile quiet splash ---"; i="(loop)/casper/initrd" ;;
+        nostick) k="(loop)/live/vmlinuz boot=live nsiso=\$isofile live-media=/dev/loop7 quiet splash loglevel=3 vt.global_cursor_default=0"; i="(loop)/live/initrd.img" ;;
+        *) return ;;
+        esac
+        printf '%smenuentry "%s" --id "%s" {\n%s  set isofile=%s\n%s  search --no-floppy --file --set=isodev $isofile\n%s  loopback loop ($isodev)$isofile\n%s  linux %s\n%s  initrd %s\n%s}\n' "$1" "$TITLE" "$ID" "$1" "$WHERE" "$1" "$1" "$1" "$k" "$1" "$i" "$1" ;;
+    img)
+        part=$(echo "$EXTRA" | cut -d';' -f1); ru=$(echo "$EXTRA" | cut -d';' -f2); hu=$(echo "$EXTRA" | cut -d';' -f3)
+        printf '%smenuentry "%s" --id "%s" {\n%s  insmod ext2\n%s  set vf=%s\n%s  search --no-floppy --file --set=vhdhost $vf\n%s  loopback vhd ($vhdhost)$vf\n%s  linux (vhd,%s)/boot/vmlinuz root=UUID=%s ro noresume vhdhost=%s vhdfile=$vf\n%s  initrd (vhd,%s)/boot/initrd.img\n%s}\n' "$1" "$TITLE" "$ID" "$1" "$1" "$WHERE" "$1" "$1" "$1" "$part" "$ru" "$hu" "$1" "$part" "$1" ;;
+    esac
+}
+
+group() {   # $1 = scan file, $2 = awk test on the fields, $3 = submenu title (empty = top level)
+    L=$(awk -F'|' "$2" "$1")
+    [ -n "$L" ] || return 0
+    body=""; ind=""; [ -n "$3" ] && ind="  "
+    body=$(echo "$L" | while IFS='|' read KIND ID TITLE DEV WHERE STATE EXTRA; do
+        [ "$STATE" = ready ] || continue
+        hidden "$ID" && continue
+        entry "$ind"
+    done)
+    [ -n "$body" ] || return 0
+    if [ -n "$3" ]; then printf 'submenu "%s  >" {\n%s\n}\n' "$3" "$body"; else printf '%s\n' "$body"; fi
+}
+
+menu() {
+    S=$M/scan.txt; scan > $S
+    CONF=""; E=$(esp_dev) && { mount -t vfat -o ro /dev/$E $M/esp; cp $M/esp/EFI/NoStick/menu.conf $M/menu.conf 2>/dev/null && CONF=$M/menu.conf; umount $M/esp; }
+    t=$(conf timeout | head -1); d=$(conf default | head -1)
+    cat <<HEAD
+# No-Stick menu. Written by nostick-lib from what is on this PC; edit menu.conf beside it, not this file.
+set timeout=${t:-8}
+set default="${d:-0}"
+set menu_color_normal=white/black
+set menu_color_highlight=black/light-gray
+if search --no-floppy --file --set=ns /EFI/NoStick/theme/theme.txt; then
+  insmod efi_gop
+  insmod gfxterm
+  insmod gfxmenu
+  insmod png
+  if loadfont (\$ns)/EFI/NoStick/theme/sans_24.pf2; then
+    loadfont (\$ns)/EFI/NoStick/theme/sans_16.pf2
+    loadfont (\$ns)/EFI/NoStick/theme/mono_16.pf2
+    loadfont (\$ns)/EFI/NoStick/theme/bold_44.pf2
+    set gfxmode=auto
+    set gfxterm_font="DejaVu Sans Mono Regular 16"
+    if terminal_output gfxterm; then
+      set theme=(\$ns)/EFI/NoStick/theme/theme.txt
+      export theme
+      export gfxmode
+      export gfxterm_font
+    fi
+  fi
+fi
+insmod part_gpt
+insmod part_msdos
+insmod fat
+insmod ntfs
+insmod chain
+insmod loopback
+insmod iso9660
+
+HEAD
+    group $S '$1=="win" && $7==""' ""
+    group $S '$1=="efi"' ""
+    group $S '$1=="win" && $7!=""' "Windows virtual disks"
+    group $S '$1=="img"' "Linux virtual disks"
+    group $S '$1=="iso" && $7!="nostick"' "ISOs"
+    group $S '$1=="iso" && $7=="nostick"' "" | sed 's/^menuentry "[^"]*"/menuentry "No-Stick admin"/'
+    printf 'menuentry "Restart" { reboot }\nmenuentry "Power off" { halt }\n'
+}
+
+case "$1" in
+    scan) scan ;;
+    menu) menu ;;
+    write)
+        E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
+        menu > $M/new.cfg
+        grep -q '^menuentry\|^submenu' $M/new.cfg || { echo "Nothing to put in the menu; left as it was."; exit 1; }
+        mount -t vfat -o rw /dev/$E $M/esp
+        cp $M/esp/EFI/NoStick/nostick.cfg "$M/esp/EFI/NoStick/nostick.cfg.before-$(date +%Y%m%d-%H%M%S)"
+        cp $M/new.cfg $M/esp/EFI/NoStick/nostick.cfg; sync; umount $M/esp
+        echo "Menu written ($(grep -c 'menuentry' $M/new.cfg) lines). The previous one is kept beside it." ;;
+    *) echo "usage: nostick-lib scan | menu | write"; exit 2 ;;
+esac
