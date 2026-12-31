@@ -422,6 +422,10 @@ case "$1" in
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;
     original) original ;;
+    changed)   # "yes" when the menu on the boot partition is not what would be written now
+        menu > $M/new.cfg; E=$(esp_dev) || exit 0
+        mount -t vfat -o ro /dev/$E $M/esp; tr -d '\r' < $M/esp/EFI/NoStick/nostick.cfg > $M/cur.cfg 2>/dev/null; umount $M/esp
+        cmp -s $M/new.cfg $M/cur.cfg || echo yes ;;
     write)
         E=$(esp_dev) || { echo "No-Stick is not installed on this PC's boot partition."; exit 1; }
         menu > $M/new.cfg

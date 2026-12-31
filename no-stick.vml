@@ -159,8 +159,14 @@ Content=Auto-boot...
 FontSize=13
 OnClick=SetTimeout
 
-@Button btnMRepair
+@Border MInstallEdge
 Parent=MenuButtons
+BorderThickness=3
+BorderBrush=#F59E0B
+CornerRadius=6
+
+@Button btnMRepair
+Parent=MInstallEdge
 Content=Install boot menu
 FontSize=13
 OnClick=MenuRepair
@@ -617,7 +623,7 @@ function ns_desktop_move(m, d)
     local l = {}
     for _, i in ipairs(ids) do l[#l + 1] = "order=" .. i end
     ns_conf_set("order=", l)
-    ns_job{title = "Updating the boot menu", name = m.title}
+    ns_menu_changed()
 end
 
 -- start a boot-menu job. mode: "menu" (just rewrite the menu), "prepare" (a VHD), "iso" (a live entry),
@@ -864,6 +870,7 @@ do
 end
 
 -- the Boot menu tab: the menu as it will appear, in the boot menu's own colours. Click a line to choose it.
+function ns_menu_build()
 Vml("ClearChildren", "menuRows")
 NS_MENU = {}
 do
@@ -907,6 +914,9 @@ do
         text("mtx0", "menuRows", "The boot menu is empty.", 14, "#9FB0C3", nil, "60,8,10,8")
     end
     NS_HOOKED = NS_OS or run("test -e /etc/grub.d/40_nostick && echo yes") == "yes"
+    -- are there edits that the boot menu itself does not have yet?
+    if NS_OS then NS_DIRTY = run("nostick-lib changed 2>/dev/null") == "yes"
+    else NS_DIRTY = (not NS_HOOKED) or run("test -e '" .. NS_DIR .. "/.menu-changed' && echo yes") == "yes" end
     function ns_menu_paint(i)          -- one row of the boot menu tab, in its selected or plain colours
         local m = NS_MENU[i]; if not m then return end
         local sel = (NS_MSEL == i)
@@ -924,11 +934,19 @@ do
         Vml("SetProperty", "btnMRepair", "IsEnabled", "true")
         -- "Install" until No-Stick's menu is in place, "Rebuild" after; "Restore original boot" only when there is something to undo
         local hooked = NS_HOOKED
-        Vml("SetProperty", "btnMRepair", "Content", hooked and "Rebuild boot menu" or "Install boot menu")
+        -- orange: press Install to put your changes in the boot menu. green: the boot menu is up to date.
+        Vml("SetProperty", "MInstallEdge", "BorderBrush", NS_DIRTY and "#F59E0B" or "#16A34A")
         Vml("SetProperty", "btnMRestore", "IsEnabled", hooked and "true" or "false")
     end
     ns_menu_buttons()
 end
+end
+-- an edit in the menu tab is kept (menu.conf) but not yet in the boot menu itself: mark it and redraw the tab
+function ns_menu_changed()
+    if not NS_OS then Vml("Shell", "touch '" .. NS_DIR .. "/.menu-changed'") end
+    ns_menu_build()
+end
+ns_menu_build()
 if not NS_SEL or NS_SEL >= #LIBRARY then NS_SEL = -1 end
 Vml("SetStatusText", #LIBRARY .. " item(s)     orange = in the boot menu     green = the default     right-click a row for more")
 Vml("RunScript", "Selected")
@@ -1386,6 +1404,7 @@ Interpreter=lua
 local name = Vml("GetSetting", "ns_job_name")
 local reboot = Vml("GetSetting", "ns_job_reboot") == "1"
 if Vml("GetSetting", "exit_code") == "0" then
+    Vml("Shell", "rm -f '" .. NS_DIR .. "/.menu-changed'")
     Vml("SetProperty", "JobBar", "IsVisible", "false")
     if reboot then
         Vml("InfoDialog", "Restart when you're ready.\n\nThe next restart boots '" .. name ..
@@ -2149,8 +2168,8 @@ Interpreter=lua
 local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
 if not m or m.fixed then return end
 if not NS_OS then return ns_desktop_move(m, -1) end
-Vml("Shell", "nostick-lib move '" .. m.id .. "' up >/dev/null; nostick-lib write")
-Vml("RunScript", "Load")
+Vml("Shell", "nostick-lib move '" .. m.id .. "' up >/dev/null")
+ns_menu_changed()
 LUA
 
 @Script MenuDown
@@ -2159,8 +2178,8 @@ Interpreter=lua
 local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
 if not m or m.fixed then return end
 if not NS_OS then return ns_desktop_move(m, 1) end
-Vml("Shell", "nostick-lib move '" .. m.id .. "' down >/dev/null; nostick-lib write")
-Vml("RunScript", "Load")
+Vml("Shell", "nostick-lib move '" .. m.id .. "' down >/dev/null")
+ns_menu_changed()
 LUA
 
 @Script MenuRename
@@ -2173,10 +2192,10 @@ if t == nil then return end
 t = t:gsub("['\"|\\$`]", "")
 if not NS_OS then
     ns_conf_set("title=" .. m.id .. "|", (t ~= "") and {"title=" .. m.id .. "|" .. t} or {})
-    return ns_job{title = "Updating the boot menu", name = m.title}
+    return ns_menu_changed()
 end
-Vml("Shell", "nostick-lib rename '" .. m.id .. "' '" .. t .. "' >/dev/null; nostick-lib write")
-Vml("RunScript", "Load")
+Vml("Shell", "nostick-lib rename '" .. m.id .. "' '" .. t .. "' >/dev/null")
+ns_menu_changed()
 LUA
 
 @Script MenuHide
@@ -2188,14 +2207,14 @@ if not NS_OS then
     if m.id == NS_DEFAULT and not m.hidden then NS_DEFAULT = ""; ns_save_conf() end
     if m.side then                       -- a library entry: its entry file is switched off or back on
         local on = m.side:gsub("%.off$", "")
-        return ns_job{title = (m.hidden and "Showing " or "Hiding ") .. m.title, name = m.title,
-                      pre = m.hidden and ("mv -f '" .. m.side .. "' '" .. on .. "'") or ("mv -f '" .. m.side .. "' '" .. m.side .. ".off'")}
+        Vml("Shell", m.hidden and ("mv -f '" .. m.side .. "' '" .. on .. "'") or ("mv -f '" .. m.side .. "' '" .. m.side .. ".off'"))
+    else
+        ns_conf_set("hide=" .. m.id, m.hidden and {} or {"hide=" .. m.id}, true)
     end
-    ns_conf_set("hide=" .. m.id, m.hidden and {} or {"hide=" .. m.id}, true)
-    return ns_job{title = "Updating the boot menu", name = m.title}
+    return ns_menu_changed()
 end
-Vml("Shell", "nostick-lib " .. (m.hidden and "show" or "hide") .. " '" .. m.id .. "' >/dev/null; nostick-lib write")
-Vml("RunScript", "Load")
+Vml("Shell", "nostick-lib " .. (m.hidden and "show" or "hide") .. " '" .. m.id .. "' >/dev/null")
+ns_menu_changed()
 LUA
 
 @Script MenuDefault
@@ -2207,10 +2226,10 @@ if m.hidden then return Vml("InfoDialog", "A hidden line can't start by default.
 if not NS_OS then
     NS_DEFAULT = m.isdefault and "" or m.id
     ns_save_conf()
-    return ns_job{title = "Updating the boot menu", name = m.title}
+    return ns_menu_changed()
 end
-Vml("Shell", "nostick-lib default '" .. (m.isdefault and "" or m.id) .. "' >/dev/null; nostick-lib write")
-Vml("RunScript", "Load")
+Vml("Shell", "nostick-lib default '" .. (m.isdefault and "" or m.id) .. "' >/dev/null")
+ns_menu_changed()
 LUA
 
 @Script MenuRepair
@@ -2261,12 +2280,11 @@ if not NS_OS then
         os.remove(path)
         return Vml("InfoDialog", "The boot menu would not understand that command, so nothing was added.", "Add an action")
     end
-    return ns_job{title = "Adding '" .. t .. "' to the boot menu", name = t}
+    return ns_menu_changed()
 end
 local out = Vml("Shell", "nostick-lib action add '" .. t .. "' '" .. c .. "' 2>&1")
 if not (out or ""):match("^Added") then return Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Add an action") end
-Vml("Shell", "nostick-lib write")
-Vml("RunScript", "Load")
+ns_menu_changed()
 LUA
 
 @Script MenuRemoveAction
@@ -2277,8 +2295,8 @@ if not m or not m.custom then return end
 if Vml("ConfirmDialog", "Remove the action '" .. m.title .. "' from this PC?", "Remove action") ~= "true" then return end
 if not NS_OS then
     os.remove(NS_DIR .. "/actions/" .. m.id:gsub("^act:", "") .. ".cfg")
-    return ns_job{title = "Updating the boot menu", name = m.title}
+    return ns_menu_changed()
 end
-Vml("Shell", "nostick-lib action remove '" .. m.id .. "' >/dev/null; nostick-lib write")
-Vml("RunScript", "Load")
+Vml("Shell", "nostick-lib action remove '" .. m.id .. "' >/dev/null")
+ns_menu_changed()
 LUA
