@@ -840,7 +840,7 @@ do
             local f = {}
             for k, v in line:gmatch('(%u+)="([^"]*)"') do f[k] = v end
             if f.TYPE == "part" then
-                local what = (f.MOUNTPOINT ~= "" and f.MOUNTPOINT) and ((f.MOUNTPOINT == "[SWAP]") and "Linux swap" or ("in use at " .. f.MOUNTPOINT)) or ""
+                local what = ({["[SWAP]"] = "Linux swap", ["/"] = "This system", ["/boot/efi"] = "Boot partition", ["/boot"] = "Boot files", ["/home"] = "Home folders"})[f.MOUNTPOINT or ""] or ""
                 NS_PARTS[#NS_PARTS + 1] = {name = f.NAME, size = f.SIZE, fs = (f.FSTYPE ~= "" and f.FSTYPE or "none"), label = f.LABEL or "", what = what, used = f.FSUSED or "", free = f.FSAVAIL or ""}
             end
         end
