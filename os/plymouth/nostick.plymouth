@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=No-Stick
+Description=No-Stick OS start-up screen
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/nostick
+ScriptFile=/usr/share/plymouth/themes/nostick/nostick.script

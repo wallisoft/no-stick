@@ -16,11 +16,12 @@ Conflicts=getty@tty1.service
 [Service]
 Environment=HOME=/root
 Environment=XDG_RUNTIME_DIR=/run/nostick-ui
-Environment=QT_QPA_PLATFORM=linuxfb
+Environment=QT_QPA_PLATFORM=xcb
 Environment=QT_QPA_FONTDIR=/usr/share/fonts/truetype/dejavu
 RuntimeDirectory=nostick-ui
 WorkingDirectory=/root
-ExecStart=/opt/vml/vml /opt/nostick-admin/nostick-admin.vml
+ExecStartPre=-/usr/bin/plymouth quit
+ExecStart=/usr/bin/xinit /opt/nostick-admin/session -- :0 vt1 -nolisten tcp
 Restart=on-failure
 RestartSec=3
 StandardOutput=journal
@@ -37,7 +38,7 @@ After=nostick-ui.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'sleep 20; { echo NSDEBUG-BEGIN; ls /dev/fb0 /dev/dri 2>&1; systemctl is-active nostick-ui; journalctl -u nostick-ui --no-pager -n 25; lsblk -rno NAME,TYPE,FSTYPE,SIZE; echo NSDEBUG-END; } > /dev/ttyS0 2>&1'
+ExecStart=/bin/sh -c 'sleep 20; { echo NSDEBUG-BEGIN; ls /dev/fb0 /dev/dri 2>&1; systemctl is-active nostick-ui; journalctl -u nostick-ui --no-pager -n 25 | grep -vE 'XKEYBOARD|xkbcomp|^$'; lsblk -rno NAME,TYPE,FSTYPE,SIZE; echo NSDEBUG-END; } > /dev/ttyS0 2>&1'
 
 [Install]
 WantedBy=multi-user.target

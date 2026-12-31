@@ -1,0 +1,21 @@
+Window.SetBackgroundTopColor(0.051, 0.075, 0.125);
+Window.SetBackgroundBottomColor(0.106, 0.165, 0.239);
+w = Window.GetWidth(); h = Window.GetHeight();
+title = Image.Text("No-Stick", 1, 1, 1, 1, "DejaVu Sans Bold 34");
+title_s = Sprite(title);
+title_s.SetPosition(w / 2 - title.GetWidth() / 2, h * 0.36, 1);
+sub = Image.Text("Starting No-Stick OS", 0.62, 0.69, 0.76, 1, "DejaVu Sans 14");
+sub_s = Sprite(sub);
+sub_s.SetPosition(w / 2 - sub.GetWidth() / 2, h * 0.36 + title.GetHeight() + 14, 1);
+bar_bg = Image("bar-bg.png");
+bar = Image("bar.png");
+bx = w / 2 - bar_bg.GetWidth() / 2; by = h * 0.58;
+bg_s = Sprite(bar_bg); bg_s.SetPosition(bx, by, 1);
+bar_s = Sprite();
+fun progress_cb(duration, progress) {
+    pw = bar.GetWidth() * progress;
+    if (pw < 2) pw = 2;
+    bar_s.SetImage(bar.Scale(pw, bar.GetHeight()));
+    bar_s.SetPosition(bx, by, 2);
+}
+Plymouth.SetBootProgressFunction(progress_cb);
