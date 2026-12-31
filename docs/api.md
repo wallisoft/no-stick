@@ -3,7 +3,7 @@
 No-Stick can be driven by a program as well as a person. That makes a PC a test bench: a script, or an AI
 assistant, can ask what the PC can start, send it into one of those systems for a job, and bring it home again.
 
-**Status: preview.** Proven on one Windows PC, with round trips into the No-Stick OS and into a Windows disk file.
+**Status: preview.** Proven on one Windows PC, with round trips into the No-Stick OS and into a Windows disk file. A fresh Windows was made, started, reached over SSH and brought home, all by script, in under three minutes.
 
 ## On the machine
 
@@ -22,7 +22,7 @@ On a Windows PC there are three more, for a fresh Windows 11 to test in:
 | Command | What it does |
 |---|---|
 | `windows` | The Windows disk files the menu has lines for |
-| `fresh NAME` | A new copy of your template disk file, with its own line in the boot menus. On the test PC, 34 seconds |
+| `fresh NAME [DISK]` | A new copy of your template disk file (or of DISK), with its own line in the boot menus. On the test PC: 34 seconds for a 32 GB disk, 48 for a 38 GB one |
 | `unfresh NAME` | Take it out of the boot menus again. Its disk file is kept for you to delete |
 
 The template is a Windows you set up once and copied; No-Stick supplies no copy of Windows. Set it up with a way

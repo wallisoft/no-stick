@@ -8,7 +8,7 @@ t0=$(date +%s)
 $S "$T" "$CMD" >/dev/null 2>&1
 sleep 20
 while [ $(( $(date +%s) - t0 )) -lt 300 ]; do
-    if $S "$H" true 2>/dev/null; then echo "{\"ok\": true, \"home\": \"$H\", \"seconds\": $(( $(date +%s) - t0 ))}"; exit 0; fi
+    if $S "$H" "echo ok" >/dev/null 2>&1; then echo "{\"ok\": true, \"home\": \"$H\", \"seconds\": $(( $(date +%s) - t0 ))}"; exit 0; fi
     sleep 3
 done
 echo "{\"ok\": false, \"error\": \"$H did not answer within five minutes\"}"; exit 1

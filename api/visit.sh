@@ -13,7 +13,7 @@ r=$($S "$H" "$PY nostick-api.py go '$ID'" 2>&1 | tr -d '\r')
 echo "$r" | grep -q '"ok": true' || { echo "not started: $r"; exit 1; }
 sleep 15
 while [ $(( $(date +%s) - t0 )) -lt 300 ]; do
-    if $S "$T" true 2>/dev/null; then echo "{\"ok\": true, \"there\": \"$T\", \"seconds\": $(( $(date +%s) - t0 ))}"; exit 0; fi
+    if $S "$T" "echo ok" >/dev/null 2>&1; then echo "{\"ok\": true, \"there\": \"$T\", \"seconds\": $(( $(date +%s) - t0 ))}"; exit 0; fi
     sleep 3
 done
 echo "{\"ok\": false, \"error\": \"$T did not answer within five minutes\"}"; exit 1
