@@ -8,7 +8,7 @@ dependable way to reach the menu editor: it works even when neither Windows nor 
 ## What it is
 
 - **Debian 13 underneath**, cut down to what the app needs, with No-Stick's own version number on top. The image
-  is about 700 MB and runs from memory.
+  is about 870 MB and runs from memory.
 - **No desktop.** It opens straight into the No-Stick app. Two things to do there: fix the boot menu, or open a
   shell (the gear) and run system tools. It is Debian underneath, so `apt` can add a tool you need; whatever you add
   lives in memory and is gone at the next restart.
@@ -25,6 +25,27 @@ dependable way to reach the menu editor: it works even when neither Windows nor 
 - **Settings (the gear):** remote access, Kato, keyboard layout, a shell, restart and power off.
 
 Downloading distros and installing to disk files are done from the app on Linux for now, not from inside the OS.
+
+## Installing a Linux system into a file
+
+Select a Linux ISO in the Library and press **Install to a VHD**. Give the new disk a name and a size. The
+distro's own installer opens in a window; it can only see the new file, never the PC's real drives. Install to
+the one disk it shows and choose Restart at the end. The window closes, No-Stick makes the new system able to
+start from its file, and it appears in the Library. Press Install boot menu to put it on the menu.
+
+The file is made in the `NoStick` folder of the drive the ISO is on. That can be the Windows drive: if Windows was
+hibernated or uses Fast Startup, No-Stick refuses to write to it and says so. Start Windows, choose Restart, and
+come back.
+
+**Status:** each half is proven (the installer window opens; a prepared Linux starts from a file on a Windows
+drive), in an emulator. A whole install from start to finish on a real PC is still to be tested. Debian, Ubuntu
+and Mint are the families with a tested recipe.
+
+## Wi-Fi
+
+A network cable works without setting up. For Wi-Fi, open the gear and choose **Join a network...**: pick the
+network by number and type its password. It is not remembered after a restart. The image carries firmware for
+the common Intel, MediaTek, Qualcomm Atheros, Broadcom and Realtek adapters.
 
 ## On a Linux PC
 

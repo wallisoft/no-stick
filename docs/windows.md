@@ -1,8 +1,23 @@
 # No-Stick on Windows 11
 
-**Status: preview, not yet installable by itself.** Everything on this page has been run on a real Windows 11
-PC, but it was set up by hand. The installer that does it for you, and the Microsoft Store listing, are still
-being built.
+**Status: preview.** There is a setup program now, and it has been run on two real Windows 11 PCs. It is not
+signed yet, so Windows may warn about it, and it is not in the Microsoft Store yet.
+
+## How it fits together
+
+On Windows, No-Stick is deliberately small:
+
+1. **The setup program** adds No-Stick's boot menu to the PC, on a one-time trial first, and fetches the
+   No-Stick OS live CD (about 870 MB, ticked by default). Get it from the [download page](../download.html).
+2. **A "No-Stick" entry in the Start menu** restarts the PC straight into No-Stick admin, and can show what is
+   installed.
+3. **No-Stick admin is where the app is.** It is the No-Stick OS live CD: the same app as on Linux, with your
+   library, the PC's partitions, the boot menu editor, and installing a Linux system into a file.
+
+There is no separate Windows app to keep in step, and the part that writes your boot menu exists in one place.
+
+**Getting an ISO:** download it in Windows with your browser, as usual. No-Stick admin looks in every user's
+Downloads folder and in `C:\NoStick`, so it appears in the Library by itself.
 
 ## What it does
 

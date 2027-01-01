@@ -149,7 +149,7 @@ dl = f'''<section><div class="wrap">
 {CODE}<p class="note"><a href="help/linux.html">Getting started on Linux</a> &nbsp;·&nbsp; <a href="{REPO}/releases/latest">Release notes and files</a></p></div>
 <div class="card"><span class="tag preview">Preview</span><h2>Windows 11</h2><p>No-Stick's own boot menu, a second Windows in one file, and Linux from a file on the Windows drive. Needs Secure Boot off.</p>
 <p>{win_btn("btn2")} &nbsp; {store_btn("btn3")}</p><p class="note"><a href="help/windows.html">What works today</a> &nbsp;·&nbsp; <a href="help/secure-boot.html">About Secure Boot</a></p></div>
-<div class="card"><span class="tag preview">Preview</span><h2>No-Stick OS image</h2><p>A small Debian-based live CD, about 700 MB, with no desktop. It starts from No-Stick's menu and opens the app: fix the boot menu, or open a shell and run system tools (it is Debian underneath, so apt works for the session). It carries its own version, separate from the app's.</p>
+<div class="card"><span class="tag preview">Preview</span><h2>No-Stick OS image</h2><p>A small Debian-based live CD, about 870 MB, with no desktop. It starts from No-Stick's menu and opens the app: fix the boot menu, or open a shell and run system tools (it is Debian underneath, so apt works for the session). It carries its own version, separate from the app's.</p>
 <p>{iso_btn("btn2")}</p><p class="note"><a href="help/no-stick-os.html">About the No-Stick OS</a></p></div>
 </div>
 <div class="warn" style="margin-left:0">No-Stick changes how a PC starts. Read <a href="help/undo.html">Removing No-Stick and getting back</a> before you begin, and keep a backup of anything you cannot afford to lose.</div>

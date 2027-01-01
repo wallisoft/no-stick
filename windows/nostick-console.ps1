@@ -16,7 +16,7 @@ while ($true) {
     Write-Host 'No-Stick' -ForegroundColor Cyan
     Write-Host '  1  Restart into No-Stick admin (the app: library, partitions, boot menu, install a system into a file)'
     Write-Host '  2  Status: what is installed and what this PC starts first'
-    Write-Host '  3  Fetch or refresh the No-Stick OS live CD (about 700 MB)'
+    Write-Host '  3  Fetch or refresh the No-Stick OS live CD (about 870 MB)'
     Write-Host '  4  Try the menu once at the next restart'
     Write-Host '  Q  Close'
     switch ((Read-Host 'Choose').Trim().ToUpper()) {

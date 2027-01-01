@@ -7,7 +7,7 @@ No-Stick for Windows 11: puts No-Stick's own boot menu on this PC, safely.
     install-nostick.ps1 confirm     (runs by itself after the trial) make it first only if it really worked
     install-nostick.ps1 status      what is installed and what the PC starts first
     install-nostick.ps1 admin       restart this PC straight into No-Stick admin (the live CD), once
-    install-nostick.ps1 os          download the No-Stick OS (the menu editor, about 700 MB) and add it to the menu
+    install-nostick.ps1 os          download the No-Stick OS (the menu editor, about 870 MB) and add it to the menu
     install-nostick.ps1 uninstall   take the menu out again; your files in C:\NoStick are kept
 
 How it stays safe:
@@ -224,7 +224,7 @@ function Do-Os {
     else {
         $free = (Get-PSDrive ($env:SystemDrive.TrimEnd(':'))).Free
         if ($free -lt 1.5GB) { Refuse "Less than 1.5 GB free on $env:SystemDrive." }
-        Say "Downloading the No-Stick OS image (about 700 MB) from $url"
+        Say "Downloading the No-Stick OS image (about 870 MB) from $url"
         if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
             & curl.exe -L --fail --progress-bar -o $part $url
             if ($LASTEXITCODE -ne 0) { Remove-Item $part -Force -ErrorAction SilentlyContinue; Refuse "The download failed (curl ended with $LASTEXITCODE)." }

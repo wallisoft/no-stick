@@ -16,7 +16,7 @@ function Step([string[]]$a) { & powershell -NoProfile -ExecutionPolicy Bypass -F
 $had = Test-Path (Join-Path $dir 'nostick-menu-id.txt')
 $rc = 0
 if ($Os) {
-    Write-Host ''; Write-Host 'Fetching the No-Stick OS live CD (nostick-os.iso, about 700 MB). This can take a few minutes.'
+    Write-Host ''; Write-Host 'Fetching the No-Stick OS live CD (nostick-os.iso, about 870 MB). This can take a few minutes.'
     $a = @('os'); if ($From) { $a += @('-From', $From) }
     if ((Step $a) -ne 0) { Write-Host 'The live CD was not added. You can add it later:  install-nostick.ps1 os' }
 }
