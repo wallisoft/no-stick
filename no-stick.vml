@@ -1284,13 +1284,13 @@ if run("head -c 440 '" .. f .. "' | tr -d '\\0' | wc -c") == "0" then
     if code == "" then return Vml("InfoDialog", item.name .. " starts the UEFI way, and the UEFI firmware for QEMU is not installed (package: ovmf).", title) end
     fw = "-bios '" .. code .. "' "
 end
-Vml("Shell", "(setsid nohup qemu-system-x86_64 " .. accel .. " -m " .. ram .. " -smp " .. cpus .. " " .. fw ..
+-- On a Wayland desktop QEMU's window loses clicks and the keyboard; run through the desktop's X layer it behaves.
+-- A tablet-style pointer then needs no capturing: the mouse moves in and out of the window freely.
+Vml("Shell", "(GDK_BACKEND=x11 setsid nohup qemu-system-x86_64 " .. accel .. " -m " .. ram .. " -smp " .. cpus .. " " .. fw ..
     "-name '" .. item.name:gsub("'", "") .. " (No-Stick)' " ..
     "-drive file='" .. f .. "',format=raw,if=virtio " ..
-    -- the same screen, mouse and keyboard settings as the installer window, which are known to work on this desktop
-    -- (a tablet-style pointer lost its left button and the keyboard under Wayland)
-    "-vga virtio -nic user </dev/null >/tmp/no-stick-window.log 2>&1 &)")
-Vml("SetStatusText", item.name .. " is starting in a window. Click in it to use it; Ctrl+Alt+G gives the mouse back. Shut it down from inside.")
+    "-usb -device usb-tablet -vga virtio -display gtk -nic user </dev/null >/tmp/no-stick-window.log 2>&1 &)")
+Vml("SetStatusText", item.name .. " is starting in a window. Shut it down from inside when you have finished.")
 LUA
 
 @Script Download
