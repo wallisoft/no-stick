@@ -131,16 +131,25 @@ ordered() {   # scan lines in, the same lines out with the user's titles and in 
         { if ($2 in t) $3 = t[$2]; r = ($2 in ord) ? ord[$2] : 100000 + NR; print r "\t" $0 }' | sort -n -s -k1,1 | cut -f2-
 }
 
-parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED|FREE   (a read-only look)
+parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED|FREE|MENU ID   (a read-only look)
+    # MENU ID: the menu line that starts what is on the partition (empty when nothing there can be started)
+    scan > $M/scan.txt 2>/dev/null
     lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"$4"|"$5}' | while IFS='|' read n size fs label; do
-        what=""; used=""; free=""
+        what=""; used=""; free=""; mid=""
         case "$fs" in ntfs) o="-t ntfs3 -o ro" ;; ext4) o="-t ext4 -o ro,noload" ;; vfat) o="-t vfat -o ro" ;; *) o="" ;; esac
         if [ -n "$o" ]; then
             m=$M/part; mkdir -p $m
             if mount $o /dev/$n $m 2>/dev/null; then
                 [ -d $m/EFI ] && what="Boot partition"
-                [ -d $m/Windows/System32 ] && what="Windows"
-                [ -f $m/etc/os-release ] && what=$(. $m/etc/os-release; echo "$PRETTY_NAME")
+                if [ -d $m/Windows/System32 ]; then
+                    what="Windows"; mid=$(awk -F'|' '$1=="win" && $7==""{print $2; exit}' $M/scan.txt)
+                fi
+                if [ -f $m/etc/os-release ]; then
+                    what=$(. $m/etc/os-release; echo "$PRETTY_NAME")
+                    for c in $(. $m/etc/os-release; echo "$ID $ID_LIKE"); do
+                        mid=$(awk -F'|' -v k="efi:$c" '$1=="efi" && $2==k{print $2; exit}' $M/scan.txt); [ -n "$mid" ] && break
+                    done
+                fi
                 [ -d $m/NoStick ] && what="${what:+$what, }No-Stick library"
                 used=$(df -h --output=used $m 2>/dev/null | tail -1 | tr -d ' ')
                 free=$(df -h --output=avail $m 2>/dev/null | tail -1 | tr -d ' ')
@@ -149,7 +158,7 @@ parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED|FREE  
         fi
         [ -z "$fs" ] && what="no filesystem"
         [ "$fs" = swap ] && what="Linux swap"
-        echo "$n|$size|${fs:-none}|$label|$what|$used|$free"
+        echo "$n|$size|${fs:-none}|$label|$what|$used|$free|$mid"
     done
 }
 

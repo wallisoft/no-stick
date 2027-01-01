@@ -18,7 +18,7 @@
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
 Title=No-Stick
-Version=0.9.1
+Version=0.9.2
 AppBar=true
 Terms=https://tiny-web.uk/terms.php
 About=Start anything on this PC. No USB stick. https://no-stick.uk
@@ -128,6 +128,12 @@ Parent=MenuButtons
 Content=Rename...
 FontSize=13
 OnClick=MenuRename
+
+@Button btnMBoot
+Parent=MenuButtons
+Content=Boot now
+FontSize=13
+OnClick=MenuBootNow
 
 @Button btnMHide
 Parent=MenuButtons
@@ -832,8 +838,8 @@ NS_PARTS = {}
 do
     if NS_OS then
         for line in (run("nostick-lib parts 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
-            local n, size, fs, label, what, used, free = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|?([^|]*)|?(.*)$")
-            if n then NS_PARTS[#NS_PARTS + 1] = {name = n, size = size, fs = fs, label = label, what = what, used = used or "", free = free or ""} end
+            local n, size, fs, label, what, used, free, mid = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|?([^|]*)|?([^|]*)|?(.*)$")
+            if n then NS_PARTS[#NS_PARTS + 1] = {name = n, size = size, fs = fs, label = label, what = what, used = used or "", free = free or "", mid = mid or ""} end
         end
     else
         for line in (run("lsblk -Pno NAME,TYPE,SIZE,FSTYPE,LABEL,FSUSED,FSAVAIL,MOUNTPOINT 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
@@ -845,26 +851,58 @@ do
             end
         end
     end
-    local fmt = "%-14s   %8s   %8s   %8s     %-9s   %-18s   %s"
-    Vml("CreateControl", "Border", "prow0", "partRows")
-    Vml("SetProperty", "prow0", "Padding", "8,6,8,6")
-    Vml("SetProperty", "prow0", "Background", "#E5E7EB")
-    Vml("CreateControl", "TextBlock", "ptx0", "prow0")
-    Vml("SetProperty", "ptx0", "FontFamily", "monospace")
-    Vml("SetProperty", "ptx0", "FontSize", "14")
-    Vml("SetProperty", "ptx0", "FontWeight", "Bold")
-    Vml("SetProperty", "ptx0", "Text", string.format(fmt, "Partition", "Size", "Used", "Free", "Format", "Label", NS_OS and "What is on it" or "Used at"))
-    for i, pt in ipairs(NS_PARTS) do
-        local row, tx = "prow" .. i, "ptx" .. i
-        Vml("CreateControl", "Border", row, "partRows")
-        Vml("SetProperty", row, "Padding", "8,6,8,6")
-        Vml("SetProperty", row, "Background", (NS_PSEL == i) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF"))
-        Vml("SetEvent", row, "OnPointerPressed", "PartRowPressed")
-        Vml("CreateControl", "TextBlock", tx, row)
-        Vml("SetProperty", tx, "FontFamily", "monospace")
-        Vml("SetProperty", tx, "FontSize", "14")
-        Vml("SetProperty", tx, "Text", string.format(fmt, pt.name, pt.size, (pt.used ~= "" and pt.used or "-"), (pt.free ~= "" and pt.free or "-"), pt.fs:sub(1, 9), pt.label:sub(1, 18), pt.what))
+    -- the marker on each row, as in the Library: grey = nothing here to start, orange outline = could be on the boot
+    -- menu, orange = on the boot menu, green = on the boot menu and the default. Click it to step through them.
+    function ns_parts_draw()
+        Vml("ClearChildren", "partRows")
+        local fmt = "%-14s   %8s   %8s   %8s     %-9s   %-18s   %s"
+        Vml("CreateControl", "Border", "prow0", "partRows")
+        Vml("SetProperty", "prow0", "Padding", "8,6,8,6")
+        Vml("SetProperty", "prow0", "Background", "#E5E7EB")
+        Vml("CreateControl", "TextBlock", "ptx0", "prow0")
+        Vml("SetProperty", "ptx0", "FontFamily", "monospace")
+        Vml("SetProperty", "ptx0", "FontSize", "14")
+        Vml("SetProperty", "ptx0", "FontWeight", "Bold")
+        Vml("SetProperty", "ptx0", "Margin", "30,0,0,0")
+        Vml("SetProperty", "ptx0", "Text", string.format(fmt, "Partition", "Size", "Used", "Free", "Format", "Label", NS_OS and "What is on it" or "Used at"))
+        for i, pt in ipairs(NS_PARTS) do
+            local row, line, st, tx = "prow" .. i, "pline" .. i, "pst" .. i, "ptx" .. i
+            Vml("CreateControl", "Border", row, "partRows")
+            Vml("SetProperty", row, "Padding", "8,6,8,6")
+            Vml("SetProperty", row, "Background", (NS_PSEL == i) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF"))
+            Vml("SetEvent", row, "OnPointerPressed", "PartRowPressed")
+            Vml("CreateControl", "DockPanel", line, row)
+            Vml("CreateControl", "Button", st, line)
+            Vml("SetProperty", st, "DockPanel.Dock", "Left")
+            Vml("SetProperty", st, "Width", "20")
+            Vml("SetProperty", st, "Height", "20")
+            Vml("SetProperty", st, "VerticalAlignment", "Center")
+            if not pt.mid or pt.mid == "" then
+                Vml("SetProperty", st, "Background", "#E5E7EB")
+                Vml("SetProperty", st, "IsEnabled", "false")
+            else
+                local on = not (NS_HIDE and NS_HIDE[pt.mid])
+                local isdef = on and pt.mid == NS_DEFAULT
+                if on then
+                    Vml("SetProperty", st, "Background", isdef and "#16A34A" or "#F59E0B")
+                else
+                    Vml("SetProperty", st, "CornerRadius", "5")
+                    Vml("SetProperty", st, "BorderThickness", "2")
+                    Vml("SetProperty", st, "BorderBrush", "#F59E0B")
+                end
+                Vml("SetProperty", st, "ToolTip", isdef and "On the boot menu, and the default. Click to take it off the menu."
+                    or (on and "On the boot menu. Click to make it the default." or "Can be started, but is not on the boot menu. Click to add it."))
+                Vml("SetEvent", st, "OnClick", "PartMarkClick")
+            end
+            Vml("CreateControl", "TextBlock", tx, line)
+            Vml("SetProperty", tx, "FontFamily", "monospace")
+            Vml("SetProperty", tx, "FontSize", "14")
+            Vml("SetProperty", tx, "VerticalAlignment", "Center")
+            Vml("SetProperty", tx, "Margin", "10,0,0,0")
+            Vml("SetProperty", tx, "Text", string.format(fmt, pt.name, pt.size, (pt.used ~= "" and pt.used or "-"), (pt.free ~= "" and pt.free or "-"), pt.fs:sub(1, 9), pt.label:sub(1, 18), pt.what))
+        end
     end
+    ns_parts_draw()
     local can = (NS_PSEL and NS_PARTS[NS_PSEL]) and "true" or "false"
     for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", can) end
 end
@@ -979,6 +1017,7 @@ do
         local m = NS_MSEL and NS_MENU[NS_MSEL]
         local can = (m and not m.fixed) and "true" or "false"
         for _, b in ipairs({"btnMUp", "btnMDown", "btnMRename", "btnMHide", "btnMDefault"}) do Vml("SetProperty", b, "IsEnabled", can) end
+        Vml("SetProperty", "btnMBoot", "IsEnabled", (m and not m.hidden) and "true" or "false")
         Vml("SetProperty", "btnMTimeout", "Content", (NS_TIMEOUT and NS_TIMEOUT > 0) and ("Auto-boot: " .. NS_TIMEOUT .. "s") or "Auto-boot: off")
         Vml("SetProperty", "btnMRemove", "IsEnabled", (m and m.custom) and "true" or "false")
         Vml("SetProperty", "btnMAdd", "IsEnabled", "true")
@@ -2170,6 +2209,52 @@ NS_PSEL = n
 for i = 1, #NS_PARTS do Vml("SetProperty", "prow" .. i, "Background", (i == n) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF")) end
 for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", "true") end
 Vml("SetStatusText", "/dev/" .. NS_PARTS[n].name .. "     " .. NS_PARTS[n].size .. "     " .. NS_PARTS[n].what)
+LUA
+
+@Script PartMarkClick
+Interpreter=lua
+<<LUA
+-- the marker on a partition row: not on the menu -> on the menu -> the default -> off again.
+-- Like every menu change it is kept, and goes live with "Install boot menu".
+local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
+local pt = n and NS_PARTS and NS_PARTS[n]
+if not pt or not pt.mid or pt.mid == "" or not NS_OS then return end
+local id = pt.mid
+NS_HIDE = NS_HIDE or {}
+if NS_HIDE[id] then
+    Vml("Shell", "nostick-lib show '" .. id .. "' >/dev/null"); NS_HIDE[id] = nil
+elseif NS_DEFAULT ~= id then
+    Vml("Shell", "nostick-lib default '" .. id .. "' >/dev/null"); NS_DEFAULT = id
+else
+    Vml("Shell", "nostick-lib default '' >/dev/null; nostick-lib hide '" .. id .. "' >/dev/null"); NS_DEFAULT = ""; NS_HIDE[id] = true
+end
+ns_parts_draw()
+ns_menu_changed()
+LUA
+
+@Script MenuBootNow
+Interpreter=lua
+<<LUA
+-- restart this PC now, straight into the selected line of the menu, this once
+local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
+if not m then return Vml("InfoDialog", "Choose a line of the menu first.", "Boot now") end
+if not m.id or m.id == "" then return end
+if m.hidden then return Vml("InfoDialog", "A hidden line can't be started. Show it first.", "Boot now") end
+if NS_OS then
+    if (Vml("Shell", "nostick-lib changed 2>/dev/null") or ""):match("yes") then
+        return Vml("InfoDialog", "The menu has changes that are not installed yet. Press Install boot menu first, then Boot now.", "Boot now")
+    end
+    if Vml("ConfirmDialog", "Restart this PC now and start \"" .. (m.title or m.id) .. "\"?\n\nThis once only. Restarts after that show the menu as usual.", "Boot now") ~= "true" then return end
+    local out = Vml("Shell", "nostick-lib next '" .. m.id .. "' 2>&1")
+    if not (out or ""):match("^At the next restart") then return Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Boot now") end
+    Vml("Shell", "systemctl reboot")
+    return
+end
+-- on an installed Linux the Library already knows how to do this for its own items
+for i, item in ipairs(LIBRARY or {}) do
+    if item.id == m.id then NS_SEL = i - 1; return Vml("RunScript", "BootRestart") end
+end
+Vml("InfoDialog", "On this PC, Boot now works for the lines that come from your library. For the others, restart and choose the line in the menu.", "Boot now")
 LUA
 
 @Script PartInfo
