@@ -854,6 +854,20 @@ function ns_pending_save()
     if f then f:write(table.concat(t, "\n") .. (#t > 0 and "\n" or "")); f:close() end
 end
 
+function ns_lib_mark(i)            -- paint one row's marker: grey = cannot go on the menu, outline = not on it, orange = on it, green = default
+    local item = LIBRARY[i]; if not item then return end
+    local st = "st" .. (i - 1)
+    if item.kind == "BAK" or item.part or (NS_OS and not item.prepared) then
+        Vml("SetProperty", st, "Background", "#E5E7EB"); Vml("SetProperty", st, "BorderBrush", "#E5E7EB")
+        return
+    end
+    local isdef = item.inmenu and item.id == NS_DEFAULT
+    local c = item.inmenu and (isdef and "#16A34A" or "#F59E0B") or nil
+    Vml("SetProperty", st, "Background", c or "Transparent")
+    Vml("SetProperty", st, "BorderBrush", c or "#9CA3AF")
+    Vml("SetProperty", st, "ToolTip", isdef and "In the boot menu, and the default. Click to remove it from the menu."
+        or (item.inmenu and "In the boot menu. Click to remove it." or "Not in the boot menu. Click to add it."))
+end
 function ns_lib_draw()
 -- one row per item: [marker] KIND name detail. The marker is a button: empty = not in the boot menu,
 -- orange = in the boot menu, green = in the boot menu and the default.
@@ -867,29 +881,15 @@ for i, item in ipairs(LIBRARY) do
     -- (a DockPanel, not a horizontal StackPanel: a StackPanel's direction is fixed when it is created,
     --  and CreateControl makes it before any property can be set)
     Vml("CreateControl", "DockPanel", line, row)
-    Vml("CreateControl", "Button", st, line)
+    Vml("CreateControl", "Border", st, line)
     Vml("SetProperty", st, "DockPanel.Dock", "Left")
     Vml("SetProperty", st, "Width", "20")
     Vml("SetProperty", st, "Height", "20")
     Vml("SetProperty", st, "VerticalAlignment", "Center")
-    if item.kind == "BAK" or item.part or (NS_OS and not item.prepared) then
-        Vml("SetProperty", st, "Background", "#E5E7EB")
-        Vml("SetProperty", st, "IsEnabled", "false")
-    else
-        local isdef = item.inmenu and item.id == NS_DEFAULT
-        if item.inmenu then
-            Vml("SetProperty", st, "Background", isdef and "#16A34A" or "#F59E0B")
-        else
-            -- empty: an outline only. (The engine drops a button's border once it has a background colour,
-            -- so the hollow look comes from setting a border and no background.)
-            Vml("SetProperty", st, "CornerRadius", "5")
-            Vml("SetProperty", st, "BorderThickness", "2")
-            Vml("SetProperty", st, "BorderBrush", "#9CA3AF")
-        end
-        Vml("SetProperty", st, "ToolTip", isdef and "In the boot menu, and the default. Click to remove it from the menu."
-            or (item.inmenu and "In the boot menu. Click to remove it." or "Not in the boot menu. Click to add it."))
-        Vml("SetEvent", st, "OnClick", "StatusClick")
-    end
+    Vml("SetProperty", st, "CornerRadius", "5")
+    Vml("SetProperty", st, "BorderThickness", "2")
+    ns_lib_mark(i)
+    if not (item.kind == "BAK" or item.part or (NS_OS and not item.prepared)) then Vml("SetEvent", st, "OnPointerPressed", "StatusClick") end
     Vml("CreateControl", "TextBlock", tx, line)
     Vml("SetProperty", tx, "FontFamily", "monospace")
     Vml("SetProperty", tx, "FontSize", "14")
@@ -967,6 +967,25 @@ do
     end
     -- the marker on each row, as in the Library: grey = nothing here to start, orange outline = could be on the boot
     -- menu, orange = on the boot menu, green = on the boot menu and the default. Click it to step through them.
+    function ns_part_mark(i)       -- paint one partition's marker
+        local pt = NS_PARTS[i]; if not pt then return end
+        local st = "pst" .. i
+        if not pt.mid or pt.mid == "" then
+            Vml("SetProperty", st, "Background", "#E5E7EB"); Vml("SetProperty", st, "BorderBrush", "#E5E7EB")
+            return
+        end
+        local on = ns_part_on(pt)
+        local isdef = on and pt.mid == NS_DEFAULT
+        local c = on and (isdef and "#16A34A" or "#F59E0B") or nil
+        Vml("SetProperty", st, "Background", c or "Transparent")
+        Vml("SetProperty", st, "BorderBrush", "#F59E0B")
+        if c then Vml("SetProperty", st, "BorderBrush", c) end
+        Vml("SetProperty", st, "ToolTip", isdef and "On the boot menu, and the default. Click to take it off the menu."
+            or (on and "On the boot menu. Click to make it the default." or "Can be started, but is not on the boot menu. Click to add it."))
+    end
+    function ns_part_marks()       -- every marker that can change (a new default changes two of them)
+        for i, pt in ipairs(NS_PARTS) do if pt.mid and pt.mid ~= "" then ns_part_mark(i) end end
+    end
     function ns_parts_draw()
         Vml("ClearChildren", "partRows")
         local fmt = "%-14s   %8s   %8s   %8s     %-9s   %-18s   %s"
@@ -986,28 +1005,15 @@ do
             Vml("SetProperty", row, "Background", (NS_PSEL == i) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF"))
             Vml("SetEvent", row, "OnPointerPressed", "PartRowPressed")
             Vml("CreateControl", "DockPanel", line, row)
-            Vml("CreateControl", "Button", st, line)
+            Vml("CreateControl", "Border", st, line)
             Vml("SetProperty", st, "DockPanel.Dock", "Left")
             Vml("SetProperty", st, "Width", "20")
             Vml("SetProperty", st, "Height", "20")
             Vml("SetProperty", st, "VerticalAlignment", "Center")
-            if not pt.mid or pt.mid == "" then
-                Vml("SetProperty", st, "Background", "#E5E7EB")
-                Vml("SetProperty", st, "IsEnabled", "false")
-            else
-                local on = ns_part_on(pt)
-                local isdef = on and pt.mid == NS_DEFAULT
-                if on then
-                    Vml("SetProperty", st, "Background", isdef and "#16A34A" or "#F59E0B")
-                else
-                    Vml("SetProperty", st, "CornerRadius", "5")
-                    Vml("SetProperty", st, "BorderThickness", "2")
-                    Vml("SetProperty", st, "BorderBrush", "#F59E0B")
-                end
-                Vml("SetProperty", st, "ToolTip", isdef and "On the boot menu, and the default. Click to take it off the menu."
-                    or (on and "On the boot menu. Click to make it the default." or "Can be started, but is not on the boot menu. Click to add it."))
-                Vml("SetEvent", st, "OnClick", "PartMarkClick")
-            end
+            Vml("SetProperty", st, "CornerRadius", "5")
+            Vml("SetProperty", st, "BorderThickness", "2")
+            ns_part_mark(i)
+            if pt.mid and pt.mid ~= "" then Vml("SetEvent", st, "OnPointerPressed", "PartMarkClick") end
             Vml("CreateControl", "TextBlock", tx, line)
             Vml("SetProperty", tx, "FontFamily", "monospace")
             Vml("SetProperty", tx, "FontSize", "14")
@@ -1150,7 +1156,10 @@ end
 -- an edit in the menu tab is kept (menu.conf) but not yet in the boot menu itself: mark it and redraw the tab
 function ns_menu_changed()
     if not NS_OS then Vml("Shell", "touch '" .. NS_DIR .. "/.menu-changed'") end
-    ns_menu_build()
+    if NS_TAB == 2 then return ns_menu_build() end
+    NS_MENU_STALE = true; NS_DIRTY = true
+    Vml("SetProperty", "MInstallEdge", "BorderBrush", "#F59E0B")
+    Vml("SetProperty", "LInstallEdge", "BorderBrush", "#F59E0B")
 end
 ns_menu_build()
 if not NS_SEL or NS_SEL >= #LIBRARY then NS_SEL = -1 end
@@ -1749,8 +1758,7 @@ else
     ns_pending_save()
     item.inmenu = true; item.pending = true
 end
-ns_lib_draw()
-Vml("RunScript", "Selected")
+ns_lib_mark((NS_SEL or -1) + 1)
 ns_menu_changed()
 Vml("SetStatusText", (item.inmenu and ("Added " .. item.name) or ("Removed " .. item.name)) ..
     ".  Press Install boot menu to make it so." ..
@@ -2410,6 +2418,8 @@ Interpreter=lua
 <<LUA
 -- the button column follows the tab: the library's buttons, the menu editor's, or the partitions'
 local tab = tonumber(Vml("GetProperty", "libTabs", "SelectedIndex")) or 0
+NS_TAB = tab
+if tab == 2 and NS_MENU_STALE and ns_menu_build then NS_MENU_STALE = false; ns_menu_build() end
 Vml("SetProperty", "LibLabel", "Text", (tab == 1) and "System partitions" or ((tab == 2) and "No-Stick boot menu" or "Your library"))
 Vml("SetProperty", "Buttons", "IsVisible", tab == 0 and "true" or "false")
 Vml("SetProperty", "btnDelete", "IsVisible", tab == 0 and "true" or "false")
@@ -2456,7 +2466,7 @@ if not NS_OS then
         NS_DEFAULT = ""; ns_save_conf()
         Vml("Shell", "mv -f '" .. side .. "' '" .. side .. ".off'")
     end
-    ns_parts_draw()
+    ns_part_marks()
     ns_menu_changed()
     return Vml("SetStatusText", "Changed.  Press Install boot menu to make it so.")
 end
@@ -2468,7 +2478,7 @@ elseif NS_DEFAULT ~= id then
 else
     Vml("Shell", "nostick-lib default '' >/dev/null; nostick-lib hide '" .. id .. "' >/dev/null"); NS_DEFAULT = ""; NS_HIDE[id] = true
 end
-ns_parts_draw()
+ns_part_marks()
 ns_menu_changed()
 LUA
 
