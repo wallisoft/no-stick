@@ -85,7 +85,13 @@ Interpreter=lua
 -- Try the live community catalogue; fall back to a built-in starter list offline.
 CATALOGUE_URL = "https://raw.githubusercontent.com/wallisoft/nostick-distros/main/distros.json"
 local json = require("dkjson")
-local raw = Vml("Shell", "curl -fsSL --max-time 8 '" .. CATALOGUE_URL .. "' 2>/dev/null")
+local raw = ""
+if package.config:sub(1, 1) == "\\" then          -- Windows: its own curl, asked directly
+    local p = io.popen('curl.exe -fsSL --max-time 8 "' .. CATALOGUE_URL .. '" 2>nul')
+    if p then raw = p:read("a") or ""; p:close() end
+else
+    raw = Vml("Shell", "curl -fsSL --max-time 8 '" .. CATALOGUE_URL .. "' 2>/dev/null")
+end
 local cat = raw ~= "" and json.decode(raw) or nil
 
 if not cat then

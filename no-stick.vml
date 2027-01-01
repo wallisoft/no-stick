@@ -18,7 +18,7 @@
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
 Title=No-Stick
-Version=0.9.3
+Version=0.9.4
 AppBar=true
 Terms=https://tiny-web.uk/terms.php
 About=Start anything on this PC. No USB stick. https://no-stick.uk
@@ -1116,6 +1116,7 @@ if NS_OS then
                         "btnBackup", "btnRestore", "btnDelete"}) do
         Vml("SetProperty", b, "IsEnabled", "false")
     end
+    if NS_WIN then for _, b in ipairs({"btnDownload", "btnAddIso"}) do Vml("SetProperty", b, "IsEnabled", "true") end end
     local can = (item and item.prepared) and "true" or "false"     -- anything that is ready can be started, whatever kind it is
     Vml("SetProperty", "btnBootNow", "IsEnabled", can)
     Vml("SetProperty", "btnBootRestart", "IsEnabled", can)
@@ -1141,7 +1142,7 @@ LUA
 @Script Download
 Interpreter=lua
 <<LUA
-if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
+if NS_OS and not NS_WIN then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- the pretty front door: browse the catalogue; it hands back a url + filename to fetch
 Vml("SetSetting", "nostick_dl_url", "")
 Vml("FormOpenModal", "download.vml")
@@ -1151,6 +1152,39 @@ if url == "" then return end
 Vml("SetProperty", "JobBar", "IsVisible", "true")
 Vml("SetProperty", "jobTitle", "Text", "Downloading " .. name)
 Vml("SetProperty", "joblog", "Items", "")
+if NS_WIN then
+    -- Windows: into C:\NoStick, where the menu looks for ISOs. One PowerShell process does the whole download
+    -- (so Cancel stops it), saying how far it has got once a second.
+    local q = function(x) return "'" .. tostring(x):gsub("'", "''") .. "'" end
+    local ps = [==[
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$d = Join-Path $env:SystemDrive 'NoStick'; New-Item -ItemType Directory -Force $d | Out-Null
+$name = @NAME@; $part = Join-Path $d ($name + '.part')
+"Fetching $name into $d ..."
+$req = [Net.HttpWebRequest]::Create(@URL@); $req.UserAgent = 'No-Stick'
+$resp = $req.GetResponse(); $total = $resp.ContentLength
+$free = (Get-PSDrive ($env:SystemDrive.TrimEnd(':'))).Free
+if ($total -gt 0 -and $free -lt $total + 1GB) { "Not enough room on $env:SystemDrive for this download."; exit 1 }
+$in = $resp.GetResponseStream(); $out = [IO.File]::Create($part)
+try {
+    $buf = New-Object byte[] 1048576; $done = 0; $t = [Diagnostics.Stopwatch]::StartNew()
+    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+        $out.Write($buf, 0, $n); $done += $n
+        if ($t.ElapsedMilliseconds -ge 1000) {
+            if ($total -gt 0) { '{0:N0} of {1:N0} MB  ({2:N0}%)' -f ($done / 1MB), ($total / 1MB), (100 * $done / $total) } else { '{0:N0} MB' -f ($done / 1MB) }
+            $t.Restart()
+        }
+    }
+} finally { $out.Close(); $in.Close() }
+if ($total -gt 0 -and $done -ne $total) { 'The download stopped early.'; exit 1 }
+Move-Item -LiteralPath $part -Destination (Join-Path $d $name) -Force
+'Downloaded.'
+]==]
+    ps = ps:gsub("@NAME@", function() return q(name) end):gsub("@URL@", function() return q(url) end)
+    CURRENT_JOB = Vml("RunProcess", ps, "joblog", "DownloadDone", "powershell")
+    return
+end
 -- curl with a progress line every second into the log; lands in the ISO library
 local cmd = "mkdir -p '" .. NS_ISOS .. "'\n" ..
     "cd '" .. NS_ISOS .. "'\n" ..
@@ -1176,7 +1210,30 @@ LUA
 @Script AddIso
 Interpreter=lua
 <<LUA
-if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
+if NS_OS and not NS_WIN then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
+if NS_WIN then
+    -- Windows: the ISO goes into C:\NoStick. Same drive: a hard link (instant, no extra space). Another drive: a copy.
+    local path = Vml("FileOpenDialog", "Choose an ISO you've already downloaded", "iso")
+    if path == "" then return end
+    path = path:gsub("/", "\\")
+    local base = path:match("([^\\]+)$")
+    local q = function(x) return "'" .. tostring(x):gsub("'", "''") .. "'" end
+    Vml("SetProperty", "JobBar", "IsVisible", "true")
+    Vml("SetProperty", "jobTitle", "Text", "Adding " .. base)
+    Vml("SetProperty", "joblog", "Items", "")
+    local ps = [==[
+$ErrorActionPreference = 'Stop'
+$d = Join-Path $env:SystemDrive 'NoStick'; New-Item -ItemType Directory -Force $d | Out-Null
+$src = @SRC@; $dest = Join-Path $d (Split-Path -Leaf $src)
+if ((Resolve-Path -LiteralPath $src).Path -eq $dest) { 'It is already in the library.'; exit 0 }
+if (Test-Path -LiteralPath $dest) { 'The library already has an ISO with that name.'; exit 1 }
+try { New-Item -ItemType HardLink -Path $dest -Target $src | Out-Null; 'Added instantly (shares disk space with the original; deleting the original will not remove it).' }
+catch { 'Copying into the library...'; Copy-Item -LiteralPath $src -Destination $dest; 'Copied.' }
+]==]
+    ps = ps:gsub("@SRC@", function() return q(path) end)
+    CURRENT_JOB = Vml("RunProcess", ps, "joblog", "AddIsoDone", "powershell")
+    return
+end
 -- The library always owns its ISOs, so tidying up Downloads can never remove one.
 -- Same partition: a hard link (instant, no extra space, survives the original being deleted).
 -- Different partition: a real copy.
