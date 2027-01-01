@@ -35,8 +35,7 @@ benchmark.
 - **Windows from a file cannot hibernate**, and the drive holding the file cannot be BitLocker-encrypted.
 - **Linux from a file on a Windows drive** needs Windows' hibernation and Fast Startup turned off, or files can
   be damaged.
-- **Space:** a disk file takes room on the drive it sits on. Allow about 30 GB for a Linux system and more for
-  Windows.
+- **Space:** a disk file takes room on the drive it sits on. See the next section.
 
 ## How much room to set aside
 
