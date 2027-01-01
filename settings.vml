@@ -195,7 +195,8 @@ VerticalAlignment=Center
 @Script SetLoad
 Interpreter=lua
 <<LUA
-local function run(cmd) return (Vml("Shell", cmd):gsub("%s+$", "")) end
+local WIN = package.config:sub(1, 1) == "\\"          -- on Windows there is no shell to ask: this PC's own settings do all of this
+local function run(cmd) if WIN then return "" end return (Vml("Shell", cmd):gsub("%s+$", "")) end
 SET_OS = run("test -x /usr/local/bin/nostick-lib && grep -q 'nsiso=' /proc/cmdline && echo yes") == "yes"
 local osver = run("sed -n 's/^NOSTICK_OS_VERSION=//p' /etc/nostick-os-release 2>/dev/null | head -1")
 local test = run("test -f /etc/nostick-test-build && echo yes") == "yes"
@@ -206,7 +207,7 @@ if SET_OS then
     Vml("SetProperty", "txtSys", "Text", "No-Stick OS " .. (osver ~= "" and osver or "(unnumbered)") .. (test and "  TEST BUILD" or "") ..
         "\n" .. base .. ", kernel " .. kern .. (app ~= "" and ("\nNo-Stick app " .. app) or ""))
 else
-    Vml("SetProperty", "txtSys", "Text", base .. ", kernel " .. kern .. (app ~= "" and ("\nNo-Stick app " .. app) or "") ..
+    Vml("SetProperty", "txtSys", "Text", (WIN and "Windows" or (base .. ", kernel " .. kern)) .. (app ~= "" and ("\nNo-Stick app " .. app) or "") ..
         "\nRemote access, Kato and the keyboard are set in this system's own settings.")
     for _, b in ipairs({"btnSsh", "btnKato", "btnKatoForget", "btnKb", "btnShell", "btnSetRestart", "btnSetPower"}) do
         Vml("SetProperty", b, "IsEnabled", "false")
