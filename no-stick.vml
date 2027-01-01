@@ -18,7 +18,7 @@
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
 Title=No-Stick
-Version=0.9.7
+Version=0.9.8
 AppBar=true
 Terms=https://tiny-web.uk/terms.php
 About=Start anything on this PC. No USB stick. https://no-stick.uk
@@ -638,7 +638,7 @@ function ns_desktop_menu()
         items[#items + 1] = {level = 0, id = id, title = titles[id] or own, flags = "", side = side, hidden = hidden,
                              isdefault = (id == NS_DEFAULT), fixed = false, custom = custom, at = order[id] or (100000 + #items)}
     end
-    local out = run("cd '" .. NS_DIR .. "' 2>/dev/null && for s in vhds/*.grub vhds/*.grub.off isos/*.grub isos/*.grub.off; do [ -f \"$s\" ] || continue; " ..
+    local out = run("cd '" .. NS_DIR .. "' 2>/dev/null && for s in systems/*.grub systems/*.grub.off vhds/*.grub vhds/*.grub.off isos/*.grub isos/*.grub.off; do [ -f \"$s\" ] || continue; " ..
                     "printf '%s|%s\\n' \"$(sed -n 's/^menuentry \"\\(.*\\)\" --id \"\\([^\"]*\\)\".*/\\2|\\1/p' \"$s\" | head -1)\" \"$s\"; done")
     for line in (out .. "\n"):gmatch("([^\n]+)") do
         local id, own, side = line:match("^([^|]+)|(.*)|([^|]+)$")
@@ -889,6 +889,25 @@ do
             end
         end
     end
+    -- On an installed Linux the other partitions cannot be looked into without a password. What can be known for free:
+    -- the firmware lists "Windows Boot Manager", and the Windows partition is the biggest ordinary NTFS one.
+    NS_SYSDIR = NS_DIR .. "/systems"
+    if not NS_OS then
+        local esp = run("findmnt -no UUID /boot/efi 2>/dev/null")
+        local haswin = run("efibootmgr 2>/dev/null | grep -qi 'Windows Boot Manager' && echo yes") == "yes"
+        local winpart = run("lsblk -bnro NAME,FSTYPE,PARTTYPE,SIZE 2>/dev/null | awk '$2==\"ntfs\" && $3==\"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7\" { if ($4>m) { m=$4; n=$1 } } END { print n }'")
+        NS_ESPUUID = esp
+        for _, pt in ipairs(NS_PARTS) do
+            if haswin and esp ~= "" and pt.name == winpart then
+                pt.mid = "sys-windows"; pt.side = NS_SYSDIR .. "/windows.grub"; pt.title = "Windows"
+                if pt.what == "" then pt.what = "Windows" end
+            end
+        end
+    end
+    function ns_part_on(pt)            -- is this partition's system on the menu?
+        if NS_OS then return not (NS_HIDE and NS_HIDE[pt.mid]) end
+        return pt.side ~= nil and run("test -f '" .. pt.side .. "' && echo yes") == "yes"
+    end
     -- the marker on each row, as in the Library: grey = nothing here to start, orange outline = could be on the boot
     -- menu, orange = on the boot menu, green = on the boot menu and the default. Click it to step through them.
     function ns_parts_draw()
@@ -919,7 +938,7 @@ do
                 Vml("SetProperty", st, "Background", "#E5E7EB")
                 Vml("SetProperty", st, "IsEnabled", "false")
             else
-                local on = not (NS_HIDE and NS_HIDE[pt.mid])
+                local on = ns_part_on(pt)
                 local isdef = on and pt.mid == NS_DEFAULT
                 if on then
                     Vml("SetProperty", st, "Background", isdef and "#16A34A" or "#F59E0B")
@@ -1990,6 +2009,11 @@ do_menu() {
     hid() { [ -f "$CONF" ] && grep -qxF "hide=$1" "$CONF"; }
     # every line of the menu as  ID|KIND|WHERE : the library's entries, the user's own actions, then the built-in ones
     LIST=$(mktemp)
+    for s in "$DIR"/systems/*.grub; do      # installed systems added from the Partitions tab (Windows on its own partition)
+        [ -f "$s" ] || continue
+        id=$(sed -n 's/^menuentry ".*" --id "\([^"]*\)".*/\1/p' "$s" | head -1)
+        echo "${id:-$(basename "$s")}|file|$s" >> "$LIST"
+    done
     for s in "$DIR"/vhds/*.grub "$DIR"/isos/*.grub; do
         [ -f "$s" ] || continue
         [ -f "${s%.grub}.img" ] || [ -f "${s%.grub}" ] || continue
@@ -2344,8 +2368,33 @@ Interpreter=lua
 -- Like every menu change it is kept, and goes live with "Install boot menu".
 local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
 local pt = n and NS_PARTS and NS_PARTS[n]
-if not pt or not pt.mid or pt.mid == "" or not NS_OS then return end
+if not pt or not pt.mid or pt.mid == "" then return end
 local id = pt.mid
+if not NS_OS then
+    -- an installed Linux: the entry is a small file in ~/.no-stick/systems, like the library's own entries
+    local side = pt.side
+    if not side then return end
+    local on = ns_part_on(pt)
+    if not on then
+        if Vml("Shell", "test -f '" .. side .. ".off' && echo yes") == "yes" then
+            Vml("Shell", "mv -f '" .. side .. ".off' '" .. side .. "'")
+        else
+            if Vml("ConfirmDialog", "Add " .. pt.title .. " to the No-Stick menu?\n\nIt is started through its own boot manager, exactly as this PC's firmware starts it; its own entry in the firmware is not touched.\n\nOne thing to know: if this Windows uses BitLocker, starting it from another menu can make it ask for its recovery key.", "Add " .. pt.title) ~= "true" then return end
+            Vml("Shell", "mkdir -p '" .. NS_SYSDIR .. "' && cat > '" .. side .. "' << 'NSENTRY'\n" ..
+                "menuentry \"" .. pt.title .. "\" --id \"" .. id .. "\" {\n" ..
+                "    insmod part_gpt\n    insmod fat\n    insmod chain\n" ..
+                "    search --no-floppy --fs-uuid --set=root " .. NS_ESPUUID .. "\n" ..
+                "    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\nNSENTRY")
+        end
+    elseif NS_DEFAULT ~= id then
+        NS_DEFAULT = id; ns_save_conf()
+    else
+        NS_DEFAULT = ""; ns_save_conf()
+        Vml("Shell", "mv -f '" .. side .. "' '" .. side .. ".off'")
+    end
+    ns_parts_draw()
+    return ns_menu_changed()
+end
 NS_HIDE = NS_HIDE or {}
 if NS_HIDE[id] then
     Vml("Shell", "nostick-lib show '" .. id .. "' >/dev/null"); NS_HIDE[id] = nil
