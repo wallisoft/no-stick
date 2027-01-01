@@ -9,6 +9,9 @@ dependable way to reach the menu editor: it works even when neither Windows nor 
 
 - **Debian 13 underneath**, cut down to what the app needs, with No-Stick's own version number on top. The image
   is about 700 MB and runs from memory.
+- **No desktop.** It opens straight into the No-Stick app. Two things to do there: fix the boot menu, or open a
+  shell (the gear) and run system tools. It is Debian underneath, so `apt` can add a tool you need; whatever you add
+  lives in memory and is gone at the next restart.
 - **It starts in seconds.** On the test PC the system itself is up in under five seconds from the menu.
 - **It changes nothing by itself.** Drives are only read until you ask for a change, and the boot menu file is
   backed up each time it is rewritten. The last five are kept.

@@ -20,7 +20,7 @@ RELEASED = {'store': '',                               # the Microsoft Store lis
 INSTALL = 'curl -fsSL https://github.com/wallisoft/no-stick/releases/latest/download/install.sh | bash'
 HELP = [('linux', 'Getting started on Linux', 'Install No-Stick on Ubuntu, Mint or Debian, add a distro, install it to a virtual disk and boot it on real hardware.'),
         ('windows', 'No-Stick on Windows 11', 'What No-Stick does on a Windows 11 PC today: its own boot menu, a second Windows in one file, and Linux from a file on the Windows drive.'),
-        ('no-stick-os', 'The No-Stick OS', 'A small Debian-based system that starts from the boot menu in seconds and opens the No-Stick app.'),
+        ('no-stick-os', 'The No-Stick OS', 'A small Debian-based live CD with no desktop: fix the boot menu, or open a shell and run system tools.'),
         ('boot-menu', 'The boot menu', 'What No-Stick puts in your boot menu on Linux and Windows, and how to reorder, rename, hide and repair it.'),
         ('secure-boot', 'Secure Boot and No-Stick', 'Why No-Stick needs Secure Boot off on a Windows PC, what that costs, and where the setting is on Dell, HP, Lenovo, ASUS, Acer, MSI and others.'),
         ('performance', 'How fast is a system in a file?', 'A system started from a disk file runs on real hardware, very similar to a full install. What is the same, what is a little slower, and the measurements.'),
@@ -114,7 +114,7 @@ home = f'''<div class="hero"><div class="wrap">
 <div class="card"><h3>Dual-boot friendly</h3><p>One No-Stick entry is added to your boot menu. Your existing entries are never edited.</p></div>
 <div class="card"><h3>Your boot menu, your rules</h3><p>Reorder, rename, hide, choose a default, set a timer, or boot something just once.</p></div>
 <div class="card"><span class="tag preview">Preview</span><h3>Windows 11</h3><p>No-Stick's own menu ahead of Windows, a second Windows in one file, and Linux from a file on the Windows drive. <a href="help/windows.html">What works today</a></p></div>
-<div class="card"><span class="tag preview">Preview</span><h3>The No-Stick OS</h3><p>A small system that starts from the menu in seconds and opens the app, so you can fix the menu when nothing else will start. <a href="help/no-stick-os.html">Read more</a></p></div>
+<div class="card"><span class="tag preview">Preview</span><h3>The No-Stick OS</h3><p>No desktop: it starts from the menu in seconds and opens the No-Stick app. Fix the boot menu when nothing else will start, or open a shell and run system tools. <a href="help/no-stick-os.html">Read more</a></p></div>
 <div class="card"><h3>Tested on real hardware</h3><p>Debian, Mint, Ubuntu and Fedora install and boot. <a href="help/linux.html">See the list</a></p></div>
 <div class="card"><h3>Open source</h3><p>The whole app is readable files, including the script that runs as root. <a href="{REPO}">Read it first</a></p></div>
 </div></div></section>
@@ -149,7 +149,7 @@ dl = f'''<section><div class="wrap">
 {CODE}<p class="note"><a href="help/linux.html">Getting started on Linux</a> &nbsp;·&nbsp; <a href="{REPO}/releases/latest">Release notes and files</a></p></div>
 <div class="card"><span class="tag preview">Preview</span><h2>Windows 11</h2><p>No-Stick's own boot menu, a second Windows in one file, and Linux from a file on the Windows drive. Needs Secure Boot off.</p>
 <p>{win_btn("btn2")} &nbsp; {store_btn("btn3")}</p><p class="note"><a href="help/windows.html">What works today</a> &nbsp;·&nbsp; <a href="help/secure-boot.html">About Secure Boot</a></p></div>
-<div class="card"><span class="tag preview">Preview</span><h2>No-Stick OS image</h2><p>A small Debian-based system, about 700 MB, that starts from No-Stick's menu and opens the app. It carries its own version, separate from the app's.</p>
+<div class="card"><span class="tag preview">Preview</span><h2>No-Stick OS image</h2><p>A small Debian-based live CD, about 700 MB, with no desktop. It starts from No-Stick's menu and opens the app: fix the boot menu, or open a shell and run system tools (it is Debian underneath, so apt works for the session). It carries its own version, separate from the app's.</p>
 <p>{iso_btn("btn2")}</p><p class="note"><a href="help/no-stick-os.html">About the No-Stick OS</a></p></div>
 </div>
 <div class="warn" style="margin-left:0">No-Stick changes how a PC starts. Read <a href="help/undo.html">Removing No-Stick and getting back</a> before you begin, and keep a backup of anything you cannot afford to lose.</div>
