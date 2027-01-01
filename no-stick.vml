@@ -1149,7 +1149,9 @@ do
     end
     -- the menu's rows keep their height and the tab scrolls: tell the panel how tall everything in it is
     local tall = 150 + 46 * #NS_MENU + (NS_OS and 165 or 250)
-    Vml("SetProperty", "menuRows", "Height", tostring(tall + 40 * (NS_FWCOUNT or 0)))
+    -- the panel is given its height (so the tab can scroll); too little and the rows are squeezed into each other,
+    -- the banner first. The PC's own menu takes a heading and a row per line.
+    Vml("SetProperty", "menuRows", "Height", tostring(tall + 120 + 40 * (NS_FWCOUNT or 0)))
     if #NS_MENU == 0 then
         text("mtx0", "menuRows", "The boot menu is empty.", 14, "#9FB0C3", nil, "60,8,10,8")
     end
