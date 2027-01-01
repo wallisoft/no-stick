@@ -18,7 +18,7 @@
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
 Title=No-Stick
-Version=0.9.5
+Version=0.9.6
 AppBar=true
 Terms=https://tiny-web.uk/terms.php
 About=Start anything on this PC. No USB stick. https://no-stick.uk
@@ -505,66 +505,6 @@ OnClick=UnhookMenu
 @Script Load
 Interpreter=lua
 <<LUA
--- On Windows the app runs exactly as it does in the No-Stick OS (the live CD). There the app asks one helper,
--- nostick-lib, about the PC; on Windows a PowerShell helper answers the same questions in the same format.
--- This layer is the go-between: it takes the shell lines the app sends and hands the ones that matter to that helper.
-if package.config:sub(1, 1) == "\\" and not NS_WIN then
-    NS_WIN = true
-    NS_VML = Vml
-    local lib = os.getenv("NOSTICK_LIB") or ((os.getenv("ProgramFiles") or "C:\\Program Files") .. "\\No-Stick\\nostick-lib.ps1")
-    local function split(s)               -- a shell line as commands of words; quotes honoured; ; && and | end a command
-        local cmds, cur, w, q, has, piped = {}, {}, "", nil, false, false
-        local function endw() if has then cur[#cur + 1] = w end; w = ""; has = false end
-        local function endc(sep) endw(); if #cur > 0 and not piped then cmds[#cmds + 1] = cur end; cur = {}; piped = (sep == "|") end
-        local i = 1
-        while i <= #s do
-            local c, d = s:sub(i, i), s:sub(i + 1, i + 1)
-            if q then
-                if c == q then q = nil else w = w .. c end
-            elseif c == "'" or c == '"' then q = c; has = true
-            elseif c == ";" or c == "\n" then endc(";")
-            elseif c == "&" and d == "&" then endc(";"); i = i + 1
-            elseif c == "|" and d == "|" then endc(";"); i = i + 1
-            elseif c == "|" then endc("|")
-            elseif c:match("%s") then endw()
-            else w = w .. c; has = true end
-            i = i + 1
-        end
-        endc(";")
-        return cmds
-    end
-    local function helper(args)
-        local q = {}
-        for i, a in ipairs(args) do q[i] = '"' .. tostring(a):gsub('"', "") .. '"' end
-        local p = io.popen('powershell -NoProfile -ExecutionPolicy Bypass -File "' .. lib .. '" ' .. table.concat(q, " ") .. " 2>&1")
-        if not p then return "" end
-        local out = p:read("a") or ""; p:close()
-        return (out:gsub("\r", ""))
-    end
-    local function shell(s)
-        s = tostring(s or "")
-        if s:find("nsiso=", 1, true) then return "yes\n" end                 -- "am I the live CD?": on Windows, behave as it does
-        local out = ""
-        for _, words in ipairs(split(s)) do
-            local a, skip = {}, false
-            for _, x in ipairs(words) do
-                if skip then skip = false
-                elseif x == ">" or x == ">>" or x == "2>" then skip = true
-                elseif not x:match("^%d?>") then a[#a + 1] = x end
-            end
-            if a[1] == "nostick-lib" then table.remove(a, 1); out = out .. helper(a)
-            elseif a[1] == "systemctl" and a[2] == "reboot" then os.execute("shutdown /r /t 0")
-            elseif a[1] == "systemctl" and a[2] == "poweroff" then os.execute("shutdown /s /t 0")
-            elseif a[1] == "echo" and a[2] == "$HOME" then out = out .. (os.getenv("USERPROFILE") or "") .. "\n" end
-        end
-        return out
-    end
-    Vml = function(c, ...)
-        if c == "Shell" then return shell((...)) end
-        return NS_VML(c, ...)
-    end
-end
-
 local function run(cmd)
     return (Vml("Shell", cmd):gsub("%s+$", ""))        -- trim trailing whitespace/newlines
 end
@@ -797,7 +737,7 @@ if NS_OS then
         local kind, id, title, dev, path, state = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|")
         if kind then
             local ready = (state == "ready")
-            LIBRARY[#LIBRARY + 1] = {kind = KIND[kind] or kind, name = title, file = (NS_WIN and "" or "/dev/") .. dev .. "  " .. path, side = "", id = id,
+            LIBRARY[#LIBRARY + 1] = {kind = KIND[kind] or kind, name = title, file = "/dev/" .. dev .. "  " .. path, side = "", id = id,
                 inmenu = ready and not NS_HIDE[id], prepared = ready, bootable = ready, oskind = kind, dev = dev, path = path,
                 detail = ready and ("on " .. dev) or state}
         end
@@ -1116,8 +1056,7 @@ if NS_OS then
                         "btnBackup", "btnRestore", "btnDelete"}) do
         Vml("SetProperty", b, "IsEnabled", "false")
     end
-    if NS_WIN then for _, b in ipairs({"btnDownload", "btnAddIso"}) do Vml("SetProperty", b, "IsEnabled", "true") end end
-    -- a Linux ISO can be installed into a file: the building is done here in the No-Stick OS (Windows restarts into it)
+    -- a Linux ISO can be installed into a file on the drive it sits on: the building is done here
     Vml("SetProperty", "btnInstallVhd", "IsEnabled", (item and item.oskind == "iso" and not tostring(item.id):match("nostick%-os")) and "true" or "false")
     local can = (item and item.prepared) and "true" or "false"     -- anything that is ready can be started, whatever kind it is
     Vml("SetProperty", "btnBootNow", "IsEnabled", can)
@@ -1144,7 +1083,7 @@ LUA
 @Script Download
 Interpreter=lua
 <<LUA
-if NS_OS and not NS_WIN then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- the pretty front door: browse the catalogue; it hands back a url + filename to fetch
 Vml("SetSetting", "nostick_dl_url", "")
 Vml("FormOpenModal", "download.vml")
@@ -1154,39 +1093,6 @@ if url == "" then return end
 Vml("SetProperty", "JobBar", "IsVisible", "true")
 Vml("SetProperty", "jobTitle", "Text", "Downloading " .. name)
 Vml("SetProperty", "joblog", "Items", "")
-if NS_WIN then
-    -- Windows: into C:\NoStick, where the menu looks for ISOs. One PowerShell process does the whole download
-    -- (so Cancel stops it), saying how far it has got once a second.
-    local q = function(x) return "'" .. tostring(x):gsub("'", "''") .. "'" end
-    local ps = [==[
-$ErrorActionPreference = 'Stop'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$d = Join-Path $env:SystemDrive 'NoStick'; New-Item -ItemType Directory -Force $d | Out-Null
-$name = @NAME@; $part = Join-Path $d ($name + '.part')
-"Fetching $name into $d ..."
-$req = [Net.HttpWebRequest]::Create(@URL@); $req.UserAgent = 'No-Stick'
-$resp = $req.GetResponse(); $total = $resp.ContentLength
-$free = (Get-PSDrive ($env:SystemDrive.TrimEnd(':'))).Free
-if ($total -gt 0 -and $free -lt $total + 1GB) { "Not enough room on $env:SystemDrive for this download."; exit 1 }
-$in = $resp.GetResponseStream(); $out = [IO.File]::Create($part)
-try {
-    $buf = New-Object byte[] 1048576; $done = 0; $t = [Diagnostics.Stopwatch]::StartNew()
-    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
-        $out.Write($buf, 0, $n); $done += $n
-        if ($t.ElapsedMilliseconds -ge 1000) {
-            if ($total -gt 0) { '{0:N0} of {1:N0} MB  ({2:N0}%)' -f ($done / 1MB), ($total / 1MB), (100 * $done / $total) } else { '{0:N0} MB' -f ($done / 1MB) }
-            $t.Restart()
-        }
-    }
-} finally { $out.Close(); $in.Close() }
-if ($total -gt 0 -and $done -ne $total) { 'The download stopped early.'; exit 1 }
-Move-Item -LiteralPath $part -Destination (Join-Path $d $name) -Force
-'Downloaded.'
-]==]
-    ps = ps:gsub("@NAME@", function() return q(name) end):gsub("@URL@", function() return q(url) end)
-    CURRENT_JOB = Vml("RunProcess", ps, "joblog", "DownloadDone", "powershell")
-    return
-end
 -- curl with a progress line every second into the log; lands in the ISO library
 local cmd = "mkdir -p '" .. NS_ISOS .. "'\n" ..
     "cd '" .. NS_ISOS .. "'\n" ..
@@ -1212,30 +1118,7 @@ LUA
 @Script AddIso
 Interpreter=lua
 <<LUA
-if NS_OS and not NS_WIN then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
-if NS_WIN then
-    -- Windows: the ISO goes into C:\NoStick. Same drive: a hard link (instant, no extra space). Another drive: a copy.
-    local path = Vml("FileOpenDialog", "Choose an ISO you've already downloaded", "iso")
-    if path == "" then return end
-    path = path:gsub("/", "\\")
-    local base = path:match("([^\\]+)$")
-    local q = function(x) return "'" .. tostring(x):gsub("'", "''") .. "'" end
-    Vml("SetProperty", "JobBar", "IsVisible", "true")
-    Vml("SetProperty", "jobTitle", "Text", "Adding " .. base)
-    Vml("SetProperty", "joblog", "Items", "")
-    local ps = [==[
-$ErrorActionPreference = 'Stop'
-$d = Join-Path $env:SystemDrive 'NoStick'; New-Item -ItemType Directory -Force $d | Out-Null
-$src = @SRC@; $dest = Join-Path $d (Split-Path -Leaf $src)
-if ((Resolve-Path -LiteralPath $src).Path -eq $dest) { 'It is already in the library.'; exit 0 }
-if (Test-Path -LiteralPath $dest) { 'The library already has an ISO with that name.'; exit 1 }
-try { New-Item -ItemType HardLink -Path $dest -Target $src | Out-Null; 'Added instantly (shares disk space with the original; deleting the original will not remove it).' }
-catch { 'Copying into the library...'; Copy-Item -LiteralPath $src -Destination $dest; 'Copied.' }
-]==]
-    ps = ps:gsub("@SRC@", function() return q(path) end)
-    CURRENT_JOB = Vml("RunProcess", ps, "joblog", "AddIsoDone", "powershell")
-    return
-end
+if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- The library always owns its ISOs, so tidying up Downloads can never remove one.
 -- Same partition: a hard link (instant, no extra space, survives the original being deleted).
 -- Different partition: a real copy.
@@ -1330,24 +1213,6 @@ LUA
 @Script InstallVhd
 Interpreter=lua
 <<LUA
-if NS_WIN then
-    -- Windows cannot make a Linux disk: No-Stick admin (the live CD) does it, on this same drive
-    local iso = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
-    if not iso or iso.oskind ~= "iso" then return end
-    local admin
-    for _, it in ipairs(LIBRARY) do if it.oskind == "iso" and tostring(it.id):match("nostick%-os") and it.prepared then admin = it end end
-    if not admin then return Vml("InfoDialog", "Installing a Linux system into a file is done by No-Stick admin (the live CD), and it is not on this PC yet.\n\nAdd it with:  install-nostick.ps1 os", "Install to a file") end
-    if (Vml("Shell", "nostick-lib changed") or ""):match("yes") then
-        return Vml("InfoDialog", "The menu has changes that are not installed yet. Press Install boot menu (Boot menu tab) first.", "Install to a file")
-    end
-    if Vml("ConfirmDialog", "Installing " .. iso.name .. " into a file is done in No-Stick admin, which has the Linux tools for it.\n\n" ..
-           "This PC will restart into No-Stick admin now. There: select the same ISO in the Library and press Install to a VHD.\n\n" ..
-           "Save your work first. Restart now?", "Install to a file") ~= "true" then return end
-    local out = Vml("Shell", "nostick-lib next '" .. admin.id .. "'")
-    if not (out or ""):match("^At the next restart") then return Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Install to a file") end
-    Vml("Shell", "systemctl reboot")
-    return
-end
 if NS_OS then return Vml("RunScript", "OsInstallVhd") end
 -- the selected ISO installs into a VHD. Guided = the distro's own installer in a quick VM (safe:
 -- it only ever sees the VHD, never your real disks). The VHD then boots on real hardware.

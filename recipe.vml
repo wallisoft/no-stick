@@ -22,8 +22,8 @@ Kind=command
 Run=windows/build-payload.sh dist
 Results=dist/no-stick-windows.zip
 
-# The Windows setup program (what the website's Windows button downloads): the app, the Visualised runtime,
-# No-Stick's loader and the installer, packed by Inno Setup on the Windows PC. Nothing is installed there.
+# The Windows setup program (what the website's Windows button downloads): No-Stick's loader, theme and
+# installer, packed by Inno Setup on the Windows PC. Nothing is installed there. (The app itself is the live CD's.)
 @Build Setup
 Text=Windows setup program
 Machine=a8

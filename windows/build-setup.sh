@@ -1,8 +1,8 @@
 #!/bin/bash
 # Build the Windows setup program, dist/No-Stick-Setup.exe:   windows/build-setup.sh HOST
 # HOST is a Windows PC reached by ssh that has Inno Setup 6 (winget install JRSoftware.InnoSetup); Bob passes it.
-# Here (Linux): No-Stick's loader and theme are built, the app's files and the Visualised runtime for Windows are
-# gathered. There: Inno Setup packs them. The result is brought back. Nothing is installed on HOST.
+# Here (Linux): No-Stick's loader and theme are built and gathered with the installer scripts.
+# There: Inno Setup packs them. The result is brought back. Nothing is installed on HOST.
 set -e
 HOST=${1:?usage: windows/build-setup.sh HOST   (a Windows PC with Inno Setup, reached by ssh)}
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/.." && pwd)
@@ -11,17 +11,7 @@ W=$(mktemp -d); S=$W/stage; mkdir -p "$S" "$REPO/dist"
 echo "==> No-Stick $V: the loader and theme"
 "$HERE/build-payload.sh" "$W" >/dev/null
 ( cd "$W" && unzip -q no-stick-windows.zip && mv no-stick-windows "$S/payload" && rm -f "$S/payload/README.txt" )
-echo "==> The app"
-mkdir -p "$S/payload/app/recipes"
-cp "$REPO"/no-stick.vml "$REPO"/download.vml "$REPO"/settings.vml "$REPO"/no-stick.png "$S/payload/app/"
-cp "$REPO"/recipes/*.recipe "$S/payload/app/recipes/"
-cp "$HERE"/nostick-lib.ps1 "$HERE"/setup-step.ps1 "$HERE"/no-stick.ico "$HERE"/No-Stick.cmd "$S/payload/"
-echo "==> The Visualised runtime for Windows"
-C=${XDG_CACHE_HOME:-$HOME/.cache}/no-stick; mkdir -p "$C"
-TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/wallisoft/vml-releases/releases/latest | sed 's#.*/##')
-[ -f "$C/vml-windows-x64-$TAG.zip" ] || curl -fsSL -o "$C/vml-windows-x64-$TAG.zip" https://github.com/wallisoft/vml-releases/releases/download/$TAG/vml-windows-x64.zip
-( cd "$S/payload" && unzip -q "$C/vml-windows-x64-$TAG.zip" && [ -f vml/vml.exe ] ) || { echo "The runtime did not unpack as vml/vml.exe"; exit 1; }
-echo "    runtime $TAG"
+cp "$HERE"/setup-step.ps1 "$HERE"/nostick-console.ps1 "$HERE"/no-stick.ico "$S/payload/"
 cp "$HERE"/no-stick.iss "$HERE"/setup-before.txt "$HERE"/no-stick.ico "$S/"
 ( cd "$S" && zip -q -r "$W/stage.zip" . )
 echo "==> Packing on $HOST with Inno Setup"

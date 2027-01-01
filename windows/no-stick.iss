@@ -1,6 +1,6 @@
 ; No-Stick for Windows 11: the setup program. Built on a Windows PC with Inno Setup 6:
 ;   ISCC /DAppVersion=0.9.1 /DPayload=C:\path\to\no-stick-windows  windows\no-stick.iss
-; windows/build-setup.sh gathers the payload on Linux (loader, theme, installer script, the app, the Visualised runtime)
+; windows/build-setup.sh gathers the payload on Linux (loader, theme, the installer scripts)
 ; and runs this on the Windows PC it is given. Bob does that from the recipe.
 ; For a test build the image can come from somewhere else:  No-Stick-Setup.exe /FROM=https://.../nostick-os.iso
 #ifndef AppVersion
@@ -40,8 +40,8 @@ Name: "os"; Description: "Download nostick-os.iso live CD (recommended)"; GroupD
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\No-Stick"; Filename: "{app}\No-Stick.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\no-stick.ico"; Flags: runminimized; Comment: "No-Stick: your library, this PC's partitions and the boot menu"
-Name: "{autodesktop}\No-Stick"; Filename: "{app}\No-Stick.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\no-stick.ico"; Flags: runminimized; Tasks: desktopicon
+Name: "{autoprograms}\No-Stick"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\nostick-console.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\no-stick.ico"; Comment: "No-Stick: restart into No-Stick admin, where the app is"
+Name: "{autodesktop}\No-Stick"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\nostick-console.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\no-stick.ico"; Tasks: desktopicon
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-nostick.ps1"" uninstall"; Flags: waituntilterminated; RunOnceId: "NoStickMenuOut"
