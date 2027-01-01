@@ -335,6 +335,18 @@ Padding=10,5
 OnClick=SetTimeout
 FontSize=13
 
+@Border LInstallEdge
+Parent=Buttons
+BorderThickness=3
+BorderBrush=#F59E0B
+CornerRadius=6
+
+@Button btnLInstall
+Parent=LInstallEdge
+Content=Install boot menu
+FontSize=13
+OnClick=MenuRepair
+
 @Button btnRepair
 Parent=Buttons
 Content=Repair boot
@@ -1129,6 +1141,7 @@ do
         local hooked = NS_HOOKED
         -- orange: press Install to put your changes in the boot menu. green: the boot menu is up to date.
         Vml("SetProperty", "MInstallEdge", "BorderBrush", NS_DIRTY and "#F59E0B" or "#16A34A")
+        Vml("SetProperty", "LInstallEdge", "BorderBrush", NS_DIRTY and "#F59E0B" or "#16A34A")     -- the same button, on the Library tab
         Vml("SetProperty", "btnMRestore", "IsEnabled", hooked and "true" or "false")
     end
     ns_menu_buttons()
@@ -1740,7 +1753,7 @@ ns_lib_draw()
 Vml("RunScript", "Selected")
 ns_menu_changed()
 Vml("SetStatusText", (item.inmenu and ("Added " .. item.name) or ("Removed " .. item.name)) ..
-    ".  Press Install boot menu (Boot menu tab) to make it so." ..
+    ".  Press Install boot menu to make it so." ..
     (item.pending and "  No-Stick looks inside this one first: a minute or two." or ""))
 LUA
 
@@ -2445,7 +2458,7 @@ if not NS_OS then
     end
     ns_parts_draw()
     ns_menu_changed()
-    return Vml("SetStatusText", "Changed.  Press Install boot menu (Boot menu tab) to make it so.")
+    return Vml("SetStatusText", "Changed.  Press Install boot menu to make it so.")
 end
 NS_HIDE = NS_HIDE or {}
 if NS_HIDE[id] then
