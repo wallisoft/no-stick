@@ -868,6 +868,10 @@ function ns_lib_mark(i)            -- paint one row's marker: grey = cannot go o
     Vml("SetProperty", st, "ToolTip", isdef and "In the boot menu, and the default. Click to remove it from the menu."
         or (item.inmenu and "In the boot menu. Click to remove it." or "Not in the boot menu. Click to add it."))
 end
+function ns_marks_all()            -- repaint every marker (a new default changes two of them, possibly on different tabs)
+    for i = 1, #LIBRARY do ns_lib_mark(i) end
+    if ns_part_marks then ns_part_marks() end
+end
 function ns_lib_draw()
 -- one row per item: [marker] KIND name detail. The marker is a button: empty = not in the boot menu,
 -- orange = in the boot menu, green = in the boot menu and the default.
@@ -1046,18 +1050,30 @@ do
     -- what the PC starts today, read from its firmware: the systems in its start order (drives and network entries left out)
     local fw = NS_OS and run("nostick-lib firmware 2>/dev/null")
         or run([==[efibootmgr 2>/dev/null | awk -F'\t' '/^BootOrder:/{split($0,a,": "); n=split(a[2],o,",")} /^Boot....\*/{if ($2 ~ /^HD\(/) name[substr($1,5,4)]=substr($1,11)} END{for(i=1;i<=n;i++) if (o[i] in name) print name[o[i]]}']==])
-    local names = {}
+    local names, heading = {}, "THIS PC STARTS, IN ORDER"
     for l in (fw .. "\n"):gmatch("([^\n]+)") do names[#names + 1] = l end
+    if not NS_OS then
+        -- the PC's main boot menu, as it stood at the last Install; before the first one, what is known without the password
+        local main = run("cat '" .. NS_DIR .. "/.main-menu' 2>/dev/null")
+        local m = {}
+        for l in (main .. "\n"):gmatch("([^\n]+)") do m[#m + 1] = l end
+        if #m == 0 then
+            m[1] = run(". /etc/os-release 2>/dev/null; echo \"$NAME\"")
+            for _, n in ipairs(names) do if n:lower():find("windows boot manager", 1, true) then m[#m + 1] = "Windows Boot Manager" end end
+            if run("test -f /etc/grub.d/40_nostick && echo yes") == "yes" then m[#m + 1] = "No-Stick" end
+        end
+        if #m > 0 and m[1] ~= "" then names = m; heading = "THIS PC'S BOOT MENU" end
+    end
     if #names > 0 then
         NS_FWCOUNT = #names
-        text("mfwl", "menuRows", "THIS PC STARTS, IN ORDER", 11, "#5F7084", "Bold", "60,4,10,4")
+        text("mfwl", "menuRows", heading, 11, "#5F7084", "Bold", "60,4,10,4")
         for i, nm in ipairs(names) do            -- what is there today: shown, not editable
             Vml("CreateControl", "Border", "mfw" .. i, "menuRows")
             Vml("SetProperty", "mfw" .. i, "Margin", "60,2,60,2")
             Vml("SetProperty", "mfw" .. i, "Padding", "12,6,12,6")
             Vml("SetProperty", "mfw" .. i, "Background", "#141C2B")
             Vml("SetProperty", "mfw" .. i, "Height", "34")
-            text("mfwt" .. i, "mfw" .. i, i .. "    " .. nm, 15, "#9FB0C3", nil, nil)
+            text("mfwt" .. i, "mfw" .. i, i .. "    " .. nm .. ((not NS_OS and nm == "No-Stick") and "      (opens the menu below)" or ""), 15, (not NS_OS and nm == "No-Stick") and "#FFFFFF" or "#9FB0C3", nil, nil)
         end
     end
     local hookedNow = NS_OS or run("test -e /etc/grub.d/40_nostick && echo yes") == "yes"
@@ -1745,8 +1761,11 @@ end
 -- live with Install boot menu (like every other menu change).
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item or item.kind == "BAK" then return end
-if item.inmenu then
-    if item.id == NS_DEFAULT then NS_DEFAULT = ""; ns_save_conf() end
+local was = NS_DEFAULT
+if item.inmenu and NS_DEFAULT ~= item.id then
+    NS_DEFAULT = item.id; ns_save_conf()                 -- on the menu -> the default
+elseif item.inmenu then
+    NS_DEFAULT = ""; ns_save_conf()                      -- the default -> off the menu
     if item.pending then NS_PENDING[item.id] = nil; ns_pending_save(); item.pending = nil
     else Vml("Shell", "mv -f '" .. item.side .. "' '" .. item.side .. ".off'") end
     item.inmenu = false
@@ -1758,9 +1777,10 @@ else
     ns_pending_save()
     item.inmenu = true; item.pending = true
 end
+if was ~= NS_DEFAULT then ns_marks_all() end
 ns_lib_mark((NS_SEL or -1) + 1)
 ns_menu_changed()
-Vml("SetStatusText", (item.inmenu and ("Added " .. item.name) or ("Removed " .. item.name)) ..
+Vml("SetStatusText", ((item.inmenu and NS_DEFAULT == item.id) and (item.name .. " starts by default") or (item.inmenu and ("Added " .. item.name) or ("Removed " .. item.name))) ..
     ".  Press Install boot menu to make it so." ..
     (item.pending and "  No-Stick looks inside this one first: a minute or two." or ""))
 LUA
@@ -1808,7 +1828,9 @@ local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item or not item.inmenu then return Vml("RunScript", "Selected") end
 if item.id == NS_DEFAULT then NS_DEFAULT = "" else NS_DEFAULT = item.id end
 ns_save_conf()
-ns_job{title = "Updating the boot menu", name = item.name}
+ns_marks_all()
+ns_menu_changed()
+Vml("SetStatusText", "Changed.  Press Install boot menu to make it so.")
 LUA
 
 @Script SetTimeout
@@ -2153,6 +2175,10 @@ do_menu() {
     N=$(grep -c '^menuentry' "$OUT")
     echo "No-Stick menu written: $((N - 1)) line$( [ "$N" -eq 2 ] || echo s )."
     ensure_main_entry
+    if [ -r /boot/grub/grub.cfg ]; then
+        grep -E "^(menuentry|submenu) " /boot/grub/grub.cfg | sed -E "s/^(menuentry|submenu) ['\"]([^'\"]*)['\"].*/\2/" > "$DIR/.main-menu" 2>/dev/null || true
+        chown "$(stat -c %U "$DIR")": "$DIR/.main-menu" 2>/dev/null || true
+    fi
 }
 
 do_bootnext() {
@@ -2466,7 +2492,7 @@ if not NS_OS then
         NS_DEFAULT = ""; ns_save_conf()
         Vml("Shell", "mv -f '" .. side .. "' '" .. side .. ".off'")
     end
-    ns_part_marks()
+    ns_marks_all()
     ns_menu_changed()
     return Vml("SetStatusText", "Changed.  Press Install boot menu to make it so.")
 end
@@ -2478,7 +2504,7 @@ elseif NS_DEFAULT ~= id then
 else
     Vml("Shell", "nostick-lib default '' >/dev/null; nostick-lib hide '" .. id .. "' >/dev/null"); NS_DEFAULT = ""; NS_HIDE[id] = true
 end
-ns_part_marks()
+ns_marks_all()
 ns_menu_changed()
 LUA
 
@@ -2742,6 +2768,7 @@ if m.hidden then return Vml("InfoDialog", "A hidden line can't start by default.
 if not NS_OS then
     NS_DEFAULT = m.isdefault and "" or m.id
     ns_save_conf()
+    ns_marks_all()
     return ns_menu_changed()
 end
 Vml("Shell", "nostick-lib default '" .. (m.isdefault and "" or m.id) .. "' >/dev/null")
