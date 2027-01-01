@@ -162,6 +162,34 @@ parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED|FREE|M
     done
 }
 
+host() {   # host rw DEV: open that drive for writing and say where | host done: close it again
+    H=/run/nshost
+    case "$1" in
+    rw)
+        [ -b "/dev/$2" ] || { echo "That drive was not found."; exit 1; }
+        t=$(blkid -s TYPE -o value /dev/$2)
+        case "$t" in ntfs) o="-t ntfs3" ;; ext4) o="-t ext4" ;; *) echo "Only a Windows (NTFS) or ext4 drive can hold a system in a file."; exit 1 ;; esac
+        why="The drive will not open for writing."
+        [ "$t" = ntfs ] && why="The Windows drive will not open for writing. Windows was probably not shut down fully (hibernation or Fast Startup). Start Windows, choose Restart (not Shut down), and come back here from the menu."
+        # this image itself may be running from a file on that drive: then the drive is already open, read-only
+        cur=$(findmnt -rno TARGET -S /dev/$2 | head -1)
+        if [ -n "$cur" ]; then
+            mount -o remount,rw,noatime "$cur" 2>/dev/null || { echo "$why"; exit 1; }
+            echo "$cur" > $M/host.remounted; H=$cur
+        else
+            mkdir -p $H; mount $o -o rw,noatime /dev/$2 $H 2>/dev/null || { echo "$why"; exit 1; }
+            rm -f $M/host.remounted
+        fi
+        findmnt -rno OPTIONS "$H" | tr ',' '\n' | grep -qx rw || { echo "$why"; exit 1; }
+        mkdir -p "$H/NoStick"; echo "$H" ;;
+    done)
+        sync
+        if [ -f $M/host.remounted ]; then mount -o remount,ro "$(cat $M/host.remounted)" 2>/dev/null; rm -f $M/host.remounted
+        elif mountpoint -q $H; then umount $H 2>/dev/null || umount -l $H; fi
+        echo ok ;;
+    esac
+}
+
 conf() { [ -f "$CONF" ] && sed -n "s/^$1=//p" "$CONF" | tr -d '\r'; }
 hidden() { conf hide | grep -qxF "$1"; }
 
@@ -430,6 +458,7 @@ case "$1" in
     conf) loadconf; cat $CONF ;;
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;
+    host) host "$2" "$3" ;;
     original) original ;;
     firmware)  # the systems in the firmware's start order, first to last (drives and network entries left out)
         command -v efibootmgr >/dev/null 2>&1 || exit 0

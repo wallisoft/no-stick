@@ -18,7 +18,7 @@
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
 Title=No-Stick
-Version=0.9.4
+Version=0.9.5
 AppBar=true
 Terms=https://tiny-web.uk/terms.php
 About=Start anything on this PC. No USB stick. https://no-stick.uk
@@ -798,7 +798,7 @@ if NS_OS then
         if kind then
             local ready = (state == "ready")
             LIBRARY[#LIBRARY + 1] = {kind = KIND[kind] or kind, name = title, file = (NS_WIN and "" or "/dev/") .. dev .. "  " .. path, side = "", id = id,
-                inmenu = ready and not NS_HIDE[id], prepared = ready, bootable = ready, oskind = kind,
+                inmenu = ready and not NS_HIDE[id], prepared = ready, bootable = ready, oskind = kind, dev = dev, path = path,
                 detail = ready and ("on " .. dev) or state}
         end
     end
@@ -1117,6 +1117,8 @@ if NS_OS then
         Vml("SetProperty", b, "IsEnabled", "false")
     end
     if NS_WIN then for _, b in ipairs({"btnDownload", "btnAddIso"}) do Vml("SetProperty", b, "IsEnabled", "true") end end
+    -- a Linux ISO can be installed into a file: the building is done here in the No-Stick OS (Windows restarts into it)
+    Vml("SetProperty", "btnInstallVhd", "IsEnabled", (item and item.oskind == "iso" and not tostring(item.id):match("nostick%-os")) and "true" or "false")
     local can = (item and item.prepared) and "true" or "false"     -- anything that is ready can be started, whatever kind it is
     Vml("SetProperty", "btnBootNow", "IsEnabled", can)
     Vml("SetProperty", "btnBootRestart", "IsEnabled", can)
@@ -1328,7 +1330,25 @@ LUA
 @Script InstallVhd
 Interpreter=lua
 <<LUA
-if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
+if NS_WIN then
+    -- Windows cannot make a Linux disk: No-Stick admin (the live CD) does it, on this same drive
+    local iso = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
+    if not iso or iso.oskind ~= "iso" then return end
+    local admin
+    for _, it in ipairs(LIBRARY) do if it.oskind == "iso" and tostring(it.id):match("nostick%-os") and it.prepared then admin = it end end
+    if not admin then return Vml("InfoDialog", "Installing a Linux system into a file is done by No-Stick admin (the live CD), and it is not on this PC yet.\n\nAdd it with:  install-nostick.ps1 os", "Install to a file") end
+    if (Vml("Shell", "nostick-lib changed") or ""):match("yes") then
+        return Vml("InfoDialog", "The menu has changes that are not installed yet. Press Install boot menu (Boot menu tab) first.", "Install to a file")
+    end
+    if Vml("ConfirmDialog", "Installing " .. iso.name .. " into a file is done in No-Stick admin, which has the Linux tools for it.\n\n" ..
+           "This PC will restart into No-Stick admin now. There: select the same ISO in the Library and press Install to a VHD.\n\n" ..
+           "Save your work first. Restart now?", "Install to a file") ~= "true" then return end
+    local out = Vml("Shell", "nostick-lib next '" .. admin.id .. "'")
+    if not (out or ""):match("^At the next restart") then return Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Install to a file") end
+    Vml("Shell", "systemctl reboot")
+    return
+end
+if NS_OS then return Vml("RunScript", "OsInstallVhd") end
 -- the selected ISO installs into a VHD. Guided = the distro's own installer in a quick VM (safe:
 -- it only ever sees the VHD, never your real disks). The VHD then boots on real hardware.
 local iso = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
@@ -1346,6 +1366,92 @@ if Vml("Shell", "command -v qemu-system-x86_64 >/dev/null 2>&1 && echo ok") ~= "
     return
 end
 Vml("RunScript", "DoGuidedInstall")
+LUA
+
+@Script OsInstallVhd
+Interpreter=lua
+<<LUA
+-- In the No-Stick OS: install the selected ISO into a disk file on the drive the ISO is on, with the distro's own
+-- installer in a window (QEMU: it only ever sees the new file), then make the result startable from the menu.
+local function run(cmd) return (Vml("Shell", cmd):gsub("%s+$", "")) end
+local iso = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
+if not iso or iso.oskind ~= "iso" then return end
+if run("command -v qemu-system-x86_64 >/dev/null 2>&1 && echo ok") ~= "ok" then
+    return Vml("InfoDialog", "This No-Stick OS image is an older one, without the installer tools. Fetch the current image and try again.", "Install to a VHD")
+end
+local mem = tonumber(run("awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo")) or 0
+if mem < 3000 then return Vml("InfoDialog", "The installer needs about 3 GB of free memory and this PC has " .. mem .. " MB free right now.", "Install to a VHD") end
+local ram = math.min(4096, mem - 1200)
+local target = Vml("PromptDialog", "Install " .. iso.name, "A name for the new system's disk file (letters, numbers, - and _):", "")
+target = (target or ""):gsub("%s+", ""):gsub("[^%w%-_]", "")
+if target == "" then return end
+local gb = tonumber(Vml("PromptDialog", "Install " .. iso.name, "How big should its disk be, in GB? A fresh system uses about 15; 30 is a sensible size.", "30"))
+if not gb or gb < 10 then return Vml("InfoDialog", "That needs a size of 10 GB or more.", "Install to a VHD") end
+gb = math.floor(gb)
+local host = run("nostick-lib host rw '" .. iso.dev .. "' 2>&1")
+if host:sub(1, 1) ~= "/" then return Vml("InfoDialog", host ~= "" and host or "The drive could not be opened.", "Install to a VHD") end
+local img = host .. "/NoStick/" .. target .. ".img"
+local function giveup(msg) run("nostick-lib host done"); if msg then Vml("InfoDialog", msg, "Install to a VHD") end end
+if run("test -e '" .. img .. "' && echo yes") == "yes" then
+    if Vml("ConfirmDialog", "'" .. target .. "' already exists on that drive.\n\nInstalling into it ERASES whatever is in it now.\n\nCarry on and overwrite it?", "Overwrite " .. target .. "?") ~= "true" then return giveup() end
+end
+local free = tonumber(run("df -BG --output=avail '" .. host .. "' | tail -1 | tr -dc 0-9")) or 0
+if free < gb + 2 then return giveup("That drive has " .. free .. " GB free, which is not enough for a " .. gb .. " GB disk.") end
+Vml("SetProperty", "JobBar", "IsVisible", "true")
+Vml("SetProperty", "jobTitle", "Text", "Installing " .. iso.name .. " into " .. target .. "  (the installer opens in a window)")
+Vml("SetProperty", "joblog", "Items", "")
+Vml("SetSetting", "ns_install_vhd", target)
+Vml("SetSetting", "ns_install_img", img)
+local cmd = "set -e\n" ..
+    "echo 'Making a " .. gb .. " GB disk file on the drive...'\n" ..
+    "rm -f '" .. img .. "'\n" ..
+    "fallocate -l " .. gb .. "G '" .. img .. "' 2>/dev/null || truncate -s " .. gb .. "G '" .. img .. "'\n" ..
+    "echo 'Starting the installer in a window. Install to the one disk it shows (that is the new file),'\n" ..
+    "echo 'and choose Restart when it finishes: the window closes and No-Stick takes over.'\n" ..
+    "A=''; [ -e /dev/kvm ] && A='-enable-kvm -cpu host'\n" ..
+    "qemu-system-x86_64 $A -m " .. ram .. " -smp 2 -name 'Installing " .. target .. "' " ..
+    "-drive file='" .. host .. iso.path .. "',media=cdrom,readonly=on " ..
+    "-drive file='" .. img .. "',format=raw,if=virtio " ..
+    "-boot d -vga virtio -display gtk -no-reboot 2>&1\n" ..
+    "echo 'The installer window has closed.'\n"
+CURRENT_JOB = Vml("RunProcess", cmd, "joblog", "OsInstallDone", "bash")
+LUA
+
+@Script OsInstallDone
+Interpreter=lua
+<<LUA
+-- the installer has closed: look inside the new disk and give it what it needs to start from a file
+local target, img = Vml("GetSetting", "ns_install_vhd"), Vml("GetSetting", "ns_install_img")
+if Vml("GetSetting", "exit_code") ~= "0" then
+    Vml("Shell", "nostick-lib host done")
+    Vml("SetProperty", "JobBar", "IsVisible", "false")
+    Vml("ErrorDialog", "The installer reported a problem, or was cancelled. See the log.", "Install to a VHD")
+    return Vml("RunScript", "Load")
+end
+Vml("SetProperty", "jobTitle", "Text", "Preparing " .. target .. " to start from its file")
+local cmd = "export NOSTICK_RECIPES='" .. NS_RECIPES .. "'\n" ..
+    "T=$(mktemp)\n" ..
+    "cat > \"$T\" << 'NSROOT'\n" .. Vml("RunScript", "RootScript") .. "\nNSROOT\n" ..
+    "bash \"$T\" prepare '" .. img .. "' '" .. target .. "' root; rc=$?\n" ..
+    "rm -f \"$T\" '" .. img:gsub("%.img$", ".grub") .. "'\n" ..
+    "sync; nostick-lib host done >/dev/null\n" ..
+    "[ $rc -eq 0 ] && echo 'Done.'\n" ..
+    "exit $rc\n"
+CURRENT_JOB = Vml("RunProcess", cmd, "joblog", "OsPrepareDone", "bash")
+LUA
+
+@Script OsPrepareDone
+Interpreter=lua
+<<LUA
+Vml("Shell", "nostick-lib host done")
+Vml("SetProperty", "JobBar", "IsVisible", "false")
+local target = Vml("GetSetting", "ns_install_vhd")
+if Vml("GetSetting", "exit_code") == "0" then
+    Vml("InfoDialog", target .. " is installed and ready.\n\nIt is in the Library now. Press Install boot menu (Boot menu tab) to put it on the menu.", "Install to a VHD")
+else
+    Vml("ErrorDialog", "The new system was installed, but it could not be made ready to start from its file. See the log.\n\nIts disk file is kept, so this step can be tried again.", "Install to a VHD")
+end
+Vml("RunScript", "Load")
 LUA
 
 @Script QemuInstalled
@@ -2156,9 +2262,9 @@ do_prepare() {
     HOSTFS=$(findmnt -no FSTYPE -T "$IMG")
     HOSTUUID=$(findmnt -no UUID -T "$IMG")
     HOSTMNT=$(findmnt -no TARGET -T "$IMG")
-    if [ "$HOSTFS" != "ext4" ]; then
-        echo "The image is on a $HOSTFS partition. Only ext4 is supported so far."; exit 5
-    fi
+    case "$HOSTFS" in ext4|ntfs3) ;; *)
+        echo "The image is on a $HOSTFS partition. Only ext4 and Windows (NTFS) drives are supported so far."; exit 5 ;;
+    esac
     if [ "$HOSTMNT" = "/" ]; then REL="$IMG"; else REL="${IMG#"$HOSTMNT"}"; fi
 
     M=$(mktemp -d /tmp/nostick.XXXXXX)
