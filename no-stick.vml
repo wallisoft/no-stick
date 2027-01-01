@@ -1262,7 +1262,8 @@ local base = f:match("([^/]+)$") or f
 if run("grep -q 'vhdfile=[^ ]*" .. base:gsub("([^%w])", "\\%1") .. "' /proc/cmdline && echo yes") == "yes" then
     return Vml("InfoDialog", "This PC is running from " .. item.name .. " right now, so it cannot also be opened in a window.", title)
 end
-if run("pgrep -af qemu-system | grep -qF -- '" .. f .. "' && echo yes") == "yes" then
+-- (by the program's own name: a search of whole command lines would find this very check, which names the file too)
+if run("for p in $(pgrep -x qemu-system-x86); do tr '\\0' ' ' < /proc/$p/cmdline; echo; done 2>/dev/null | grep -qF -- '" .. f .. "' && echo yes") == "yes" then
     return Vml("InfoDialog", item.name .. " is already open in a window.", title)
 end
 if run("losetup -j '" .. f .. "' 2>/dev/null | grep -q . && echo yes") == "yes" then
