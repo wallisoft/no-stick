@@ -30,4 +30,15 @@ X
 sudo mkdir -p $R/opt/nostick-admin
 sudo install -m 755 $REPO/session $R/opt/nostick-admin/session
 sudo chmod 755 $R/opt/nostick-admin/session
+# Laptops: a tap on the touchpad is a click (off by default under X, which left a laptop with a pointer that moved and nothing else)
+sudo mkdir -p $R/etc/X11/xorg.conf.d
+sudo tee $R/etc/X11/xorg.conf.d/40-touchpad.conf >/dev/null <<'X'
+Section "InputClass"
+    Identifier "No-Stick touchpad"
+    MatchIsTouchpad "on"
+    Driver "libinput"
+    Option "Tapping" "on"
+    Option "TappingDrag" "on"
+EndSection
+X
 echo STAGE3-DONE
