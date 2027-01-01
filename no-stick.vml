@@ -306,6 +306,13 @@ Padding=10,5
 OnClick=BootRestart
 FontSize=13
 
+@Button btnWindow
+Parent=Buttons
+Content=Open in a window
+Padding=10,5
+OnClick=OpenWindow
+FontSize=13
+
 @Button btnBackup
 Parent=Buttons
 Content=Back up...
@@ -1218,6 +1225,7 @@ if NS_OS then
     local can = (item and item.prepared) and "true" or "false"     -- anything that is ready can be started, whatever kind it is
     Vml("SetProperty", "btnBootNow", "IsEnabled", can)
     Vml("SetProperty", "btnBootRestart", "IsEnabled", can)
+    Vml("SetProperty", "btnWindow", "IsEnabled", "false")
     Vml("SetProperty", "btnRepair", "IsEnabled", "true")
     if item then Vml("SetStatusText", item.kind .. ":  " .. item.name .. "     " .. item.file) end
     return
@@ -1228,13 +1236,58 @@ local isBak = item and item.kind == "BAK"
 for _, b in ipairs({"btnTryLive", "btnInstallVhd", "btnInstallPart"}) do
     Vml("SetProperty", b, "IsEnabled", isIso and "true" or "false")
 end
-for _, b in ipairs({"btnBootNow", "btnBootRestart", "btnBackup"}) do
+for _, b in ipairs({"btnBootNow", "btnBootRestart", "btnWindow", "btnBackup"}) do
     Vml("SetProperty", b, "IsEnabled", isVhd and "true" or "false")
 end
 Vml("SetProperty", "btnRestore", "IsEnabled", isBak and "true" or "false")
 Vml("SetProperty", "btnDelete", "IsEnabled", item and "true" or "false")
 Vml("SetProperty", "btnRepair", "IsEnabled", (isVhd or isIso) and "true" or "false")
 if item then Vml("SetStatusText", item.kind .. ":  " .. item.file) end
+LUA
+
+@Script OpenWindow
+Interpreter=lua
+<<LUA
+-- Run the selected VHD in a window (QEMU), without restarting: the same disk file that the boot menu starts.
+-- One system, two ways in. The file is only ever written by one of them at a time.
+local function run(cmd) return (Vml("Shell", cmd):gsub("%s+$", "")) end
+local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
+if not item or item.kind ~= "VHD" then return end
+local f, title = item.file, "Open in a window"
+if run("command -v qemu-system-x86_64 >/dev/null 2>&1 && echo ok") ~= "ok" then
+    return Vml("InfoDialog", "This needs QEMU, which is not installed yet.\n\nInstall to a VHD installs it for you, or install the package qemu-system-x86 yourself.", title)
+end
+-- never the system this PC is running from, and never a disk that is open anywhere else
+local base = f:match("([^/]+)$") or f
+if run("grep -q 'vhdfile=[^ ]*" .. base:gsub("([^%w])", "\\%1") .. "' /proc/cmdline && echo yes") == "yes" then
+    return Vml("InfoDialog", "This PC is running from " .. item.name .. " right now, so it cannot also be opened in a window.", title)
+end
+if run("pgrep -af qemu-system | grep -qF -- '" .. f .. "' && echo yes") == "yes" then
+    return Vml("InfoDialog", item.name .. " is already open in a window.", title)
+end
+if run("losetup -j '" .. f .. "' 2>/dev/null | grep -q . && echo yes") == "yes" then
+    return Vml("InfoDialog", item.name .. "'s disk is in use by something else on this PC (a backup, or a check). Try again when that has finished.", title)
+end
+if run("head -c 1048576 '" .. f .. "' | tr -d '\\0' | head -c 1 | wc -c") == "0" then
+    return Vml("InfoDialog", item.name .. " is empty: nothing has been installed into it yet.", title)
+end
+local mem = tonumber(run("awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo")) or 0
+if mem < 2500 then return Vml("InfoDialog", "A system in a window needs about 2 GB of free memory, and this PC has " .. mem .. " MB free right now.", title) end
+local ram = math.min(4096, mem - 1500)
+local cpus = math.max(1, math.min(4, math.floor((tonumber(run("nproc")) or 2) / 2)))
+local accel = run("test -w /dev/kvm && echo '-enable-kvm -cpu host'")
+-- a disk installed the old (BIOS) way has boot code at its very start; one with none is started the UEFI way
+local fw = ""
+if run("head -c 440 '" .. f .. "' | tr -d '\\0' | wc -c") == "0" then
+    local code = run("ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd 2>/dev/null | head -1")
+    if code == "" then return Vml("InfoDialog", item.name .. " starts the UEFI way, and the UEFI firmware for QEMU is not installed (package: ovmf).", title) end
+    fw = "-bios '" .. code .. "' "
+end
+Vml("Shell", "(setsid nohup qemu-system-x86_64 " .. accel .. " -m " .. ram .. " -smp " .. cpus .. " " .. fw ..
+    "-name '" .. item.name:gsub("'", "") .. " (No-Stick)' " ..
+    "-drive file='" .. f .. "',format=raw,if=virtio " ..
+    "-usb -device usb-tablet -vga virtio -display gtk -nic user </dev/null >/tmp/no-stick-window.log 2>&1 &)")
+Vml("SetStatusText", item.name .. " is starting in a window. Shut it down from inside when you have finished.")
 LUA
 
 @Script Download
