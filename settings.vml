@@ -4,7 +4,7 @@
 @Window Settings
 Title=Settings
 Width=760
-Height=560
+Height=640
 Resizable=false
 OnOpened=SetLoad
 
@@ -103,6 +103,31 @@ OnClick=SetSsh
 
 @TextBlock txtSsh
 Parent=rowSsh
+Text=...
+FontSize=14
+Foreground=#111827
+VerticalAlignment=Center
+
+@TextBlock lblWifi
+Parent=SetBody
+Text=WI-FI
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+
+@DockPanel rowWifi
+Parent=SetBody
+
+@Button btnWifi
+Parent=rowWifi
+DockPanel.Dock=Right
+Content=Join a network...
+Width=170
+FontSize=13
+OnClick=SetWifi
+
+@TextBlock txtWifi
+Parent=rowWifi
 Text=...
 FontSize=14
 Foreground=#111827
@@ -208,7 +233,8 @@ if SET_OS then
 else
     Vml("SetProperty", "txtSys", "Text", base .. ", kernel " .. kern .. (app ~= "" and ("\nNo-Stick app " .. app) or "") ..
         "\nRemote access, Kato and the keyboard are set in this system's own settings.")
-    for _, b in ipairs({"btnSsh", "btnKato", "btnKatoForget", "btnKb", "btnShell", "btnSetRestart", "btnSetPower"}) do
+    Vml("SetProperty", "txtWifi", "Text", "Set in this system's own settings.")
+    for _, b in ipairs({"btnSsh", "btnWifi", "btnKato", "btnKatoForget", "btnKb", "btnShell", "btnSetRestart", "btnSetPower"}) do
         Vml("SetProperty", b, "IsEnabled", "false")
     end
     Vml("SetProperty", "txtSsh", "Text", "Set in this system's own settings.")
@@ -225,6 +251,19 @@ else
     local ip = run("hostname -I 2>/dev/null")
     Vml("SetProperty", "txtSsh", "Text", on and ("On.  This PC's address: " .. (ip ~= "" and ip or "no network")) or "Off.")
     Vml("SetProperty", "btnSsh", "Content", on and "Turn off" or "Turn on...")
+end
+-- Wi-Fi
+SET_WLAN = run("for i in /sys/class/net/*; do [ -d $i/wireless ] && { basename $i; break; }; done")
+if run("command -v iwctl >/dev/null 2>&1 && echo yes") ~= "yes" then
+    Vml("SetProperty", "txtWifi", "Text", "Not in this build.")
+    Vml("SetProperty", "btnWifi", "IsEnabled", "false")
+elseif SET_WLAN == "" then
+    Vml("SetProperty", "txtWifi", "Text", "No Wi-Fi adapter this image can use. A network cable works without setting up.")
+    Vml("SetProperty", "btnWifi", "IsEnabled", "false")
+else
+    local ssid = run("iw dev " .. SET_WLAN .. " link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p'")
+    local ip = run("ip -4 -o addr show dev " .. SET_WLAN .. " 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1")
+    Vml("SetProperty", "txtWifi", "Text", ssid ~= "" and ("Joined: " .. ssid .. (ip ~= "" and ("   address " .. ip) or "   (no address yet)")) or "Not joined.")
 end
 -- Kato
 if run("test -x /opt/kato/kato.bin && echo yes") ~= "yes" then
@@ -283,6 +322,39 @@ f:write("root:" .. pw .. "\n"); f:close()
 Vml("Shell", "chmod 600 /run/nostick-pw; printf 'PasswordAuthentication yes\\nPermitRootLogin yes\\n' > /etc/ssh/sshd_config.d/zz-nostick-session.conf; chpasswd < /run/nostick-pw; rm -f /run/nostick-pw; systemctl restart ssh")
 local ip = (Vml("Shell", "hostname -I 2>/dev/null") or ""):gsub("%s+$", "")
 Vml("InfoDialog", "Remote access is on until this PC restarts.\n\n    ssh root@" .. (ip ~= "" and ip or "THIS-PC") .. "\n    password:  " .. pw .. "\n\nThe password is shown only here.", "Remote access")
+Vml("RunScript", "SetLoad")
+LUA
+
+@Script SetWifi
+Interpreter=lua
+<<LUA
+-- join a Wi-Fi network: look for networks, choose one by number, type its password. Nothing is kept after a restart.
+local function run(cmd) return (Vml("Shell", cmd):gsub("%s+$", "")) end
+local dev = SET_WLAN or ""
+if dev == "" then return end
+run("ip link set " .. dev .. " up 2>/dev/null; iwctl station " .. dev .. " scan >/dev/null 2>&1; sleep 4")
+local raw = run("for n in 1 2 3 4 5; do o=$(iw dev " .. dev .. " scan 2>/dev/null) && { echo \"$o\" | sed -n 's/^[[:space:]]*SSID: //p' | grep -v '^$' | sort -u; break; }; sleep 2; done")
+local names = {}
+for l in (raw .. "\n"):gmatch("([^\n]+)") do if not l:find("\\x00", 1, true) then names[#names + 1] = l end end
+if #names == 0 then return Vml("InfoDialog", "No Wi-Fi networks were found. Try again in a few seconds, or use a network cable.", "Wi-Fi") end
+local list = ""
+for i, n in ipairs(names) do if i <= 25 then list = list .. i .. "   " .. n .. "\n" end end
+local pick = tonumber(Vml("PromptDialog", "Wi-Fi", "Networks in range:\n\n" .. list .. "\nType the number of the one to join:", ""))
+local ssid = pick and names[pick]
+if not ssid then return end
+local pw = Vml("PromptDialog", "Wi-Fi", "The password for " .. ssid .. " (leave empty if it has none):", "") or ""
+local function q(x) return "'" .. tostring(x):gsub("'", "'\\''") .. "'" end
+local out
+if pw ~= "" then out = run("iwctl --passphrase " .. q(pw) .. " station " .. dev .. " connect " .. q(ssid) .. " 2>&1 | sed 's/\\x1b\\[[0-9;]*m//g' | tail -2")
+else out = run("iwctl station " .. dev .. " connect " .. q(ssid) .. " 2>&1 | sed 's/\\x1b\\[[0-9;]*m//g' | tail -2") end
+local got = ""
+for _ = 1, 10 do
+    got = run("ip -4 -o addr show dev " .. dev .. " 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1")
+    if got ~= "" then break end
+    run("sleep 1")
+end
+if got ~= "" then Vml("InfoDialog", "Joined " .. ssid .. ".\n\nThis PC's address: " .. got, "Wi-Fi")
+else Vml("InfoDialog", "That did not join " .. ssid .. "." .. (out ~= "" and ("\n\n" .. out) or "\n\nCheck the password and try again."), "Wi-Fi") end
 Vml("RunScript", "SetLoad")
 LUA
 
