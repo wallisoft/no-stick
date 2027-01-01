@@ -6,6 +6,7 @@ No-Stick for Windows 11: puts No-Stick's own boot menu on this PC, safely.
     install-nostick.ps1 trial       try it once more at the next restart
     install-nostick.ps1 confirm     (runs by itself after the trial) make it first only if it really worked
     install-nostick.ps1 status      what is installed and what the PC starts first
+    install-nostick.ps1 os          download the No-Stick OS (the menu editor, about 700 MB) and add it to the menu
     install-nostick.ps1 uninstall   take the menu out again; your files in C:\NoStick are kept
 
 How it stays safe:
@@ -16,7 +17,8 @@ How it stays safe:
 Only stock Windows commands are used (bcdedit, mountvol, Copy-Item, scheduled tasks).
 #>
 param(
-    [Parameter(Position = 0)][ValidateSet('check', 'install', 'trial', 'confirm', 'status', 'uninstall')][string]$Mode = 'check'
+    [Parameter(Position = 0)][ValidateSet('check', 'install', 'trial', 'confirm', 'status', 'os', 'uninstall')][string]$Mode = 'check',
+    [string]$From = ''      # os: where to fetch nostick-os.iso from (default: the latest release)
 )
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -172,6 +174,83 @@ menuentry "Firmware settings (BIOS)" --id "act:firmware" { fwsetup }
     $m -replace "`r`n", "`n"
 }
 
+function Get-OsEntry {
+    (@'
+menuentry "No-Stick admin" --id "iso:nostick-os" {
+  set isofile=/NoStick/nostick-os.iso
+  search --no-floppy --file --set=isodev $isofile
+  loopback loop ($isodev)$isofile
+  linux (loop)/live/vmlinuz boot=live nsiso=$isofile live-media=/dev/loop7 quiet splash loglevel=3 vt.global_cursor_default=0
+  initrd (loop)/live/initrd.img
+}
+
+'@) -replace "`r`n", "`n"
+}
+
+function Get-EfiEntries([string]$e) {   # other systems already on this PC's boot partition (Ubuntu and friends)
+    $out = @()
+    foreach ($d in Get-ChildItem "$e\EFI" -Directory -ErrorAction SilentlyContinue) {
+        if (@('NoStick', 'Boot', 'Microsoft') -contains $d.Name) { continue }
+        $f = @('shimx64.efi', 'grubx64.efi') | Where-Object { Test-Path (Join-Path $d.FullName $_) } | Select-Object -First 1
+        if (-not $f) { continue }
+        $t = $d.Name.Substring(0, 1).ToUpper() + $d.Name.Substring(1)
+        $p = "/EFI/$($d.Name)/$f"
+        $out += [pscustomobject]@{ id = "efi:$($d.Name)"; title = $t
+            text = "menuentry `"$t`" --id `"efi:$($d.Name)`" {`n  search --no-floppy --file --set=root $p`n  chainloader $p`n}`n`n" }
+    }
+    $out
+}
+
+function Add-MenuLines([string]$cfg, [string]$e, [bool]$withOs) {   # add what is missing, above the Restart line
+    $add = ''; $script:Added = @()
+    foreach ($x in Get-EfiEntries $e) { if (-not $cfg.Contains("`"$($x.id)`"")) { $add += $x.text; $script:Added += $x.title } }
+    if ($withOs -and -not $cfg.Contains('/NoStick/nostick-os.iso')) { $add += Get-OsEntry; $script:Added += 'No-Stick admin' }
+    if (-not $add) { return $cfg }
+    $i = $cfg.IndexOf('menuentry "Restart"')
+    if ($i -lt 0) { return ($cfg.TrimEnd("`n") + "`n`n" + $add) }
+    $cfg.Substring(0, $i) + $add + $cfg.Substring($i)
+}
+
+function Do-Os {
+    if (-not (Test-Admin)) { Refuse 'This needs an administrator PowerShell window.' }
+    $url = if ($From) { $From } else { 'https://github.com/wallisoft/no-stick/releases/latest/download/nostick-os.iso' }
+    New-Item -ItemType Directory -Force $Dir | Out-Null
+    $iso = Join-Path $Dir 'nostick-os.iso'; $part = "$iso.part"
+    $want = ''
+    try { $want = (((New-Object Net.WebClient).DownloadString("$url.sha256")).Trim() -split '\s+')[0].ToLower() } catch { }
+    if ($want -notmatch '^[0-9a-f]{64}$') { Refuse "Could not read the image's checksum from $url.sha256, so the download could not be checked." }
+    if ((Test-Path $iso) -and (Get-FileHash $iso -Algorithm SHA256).Hash.ToLower() -eq $want) { Say "The No-Stick OS image is already in $Dir and matches its checksum." }
+    else {
+        $free = (Get-PSDrive ($env:SystemDrive.TrimEnd(':'))).Free
+        if ($free -lt 1.5GB) { Refuse "Less than 1.5 GB free on $env:SystemDrive." }
+        Say "Downloading the No-Stick OS image (about 700 MB) from $url"
+        if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+            & curl.exe -L --fail --silent --show-error -o $part $url
+            if ($LASTEXITCODE -ne 0) { Remove-Item $part -Force -ErrorAction SilentlyContinue; Refuse "The download failed (curl ended with $LASTEXITCODE)." }
+        } else { $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest $url -OutFile $part -UseBasicParsing }
+        $got = (Get-FileHash $part -Algorithm SHA256).Hash.ToLower()
+        if ($got -ne $want) { Remove-Item $part -Force; Refuse "The download does not match its checksum (wanted $want, got $got). It has been deleted." }
+        Note "ABOUT TO: put the No-Stick OS image at $iso (sha256 $want). UNDO: delete that file."
+        Move-Item $part $iso -Force
+        Say 'Downloaded and checked.'
+    }
+    if (-not (Get-MenuId)) { Say "No-Stick's menu is not installed yet: 'install' will put the No-Stick OS on it."; return }
+    $e = Mount-Esp
+    try {
+        $f = "$e\EFI\NoStick\nostick.cfg"
+        $old = [IO.File]::ReadAllText($f)
+        $new = Add-MenuLines $old $e $true
+        if ($new -eq $old) { Say 'The menu already has these lines. Nothing more to do.' }
+        else {
+            $keep = "$f.before-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
+            Note "ABOUT TO: add menu lines ($($script:Added -join ', ')) to \EFI\NoStick\nostick.cfg on the boot partition; the menu as it was is kept beside it as $(Split-Path -Leaf $keep). UNDO: copy that file back over nostick.cfg."
+            Copy-Item $f $keep -Force
+            [IO.File]::WriteAllText($f, $new, (New-Object Text.ASCIIEncoding))
+            Say ('Added to the menu: ' + ($script:Added -join ', '))
+        }
+    } finally { Dismount-Esp $e }
+}
+
 function Do-Check {
     $r = Get-Readiness
     if ($r.stop.Count) { Say 'This PC is not ready for No-Stick:'; $r.stop | ForEach-Object { Say "  - $_" } }
@@ -234,7 +313,7 @@ function Do-Install {
         [IO.File]::WriteAllText("$n\win-usual\info", "title=Windows 11`n")
         New-EnvBlock "$n\grubenv"
         $withOs = Test-Path (Join-Path $Dir 'nostick-os.iso')
-        [IO.File]::WriteAllText("$n\nostick.cfg", (Get-StarterMenu $withOs), (New-Object Text.ASCIIEncoding))
+        [IO.File]::WriteAllText("$n\nostick.cfg", (Add-MenuLines (Get-StarterMenu $false) $e $withOs), (New-Object Text.ASCIIEncoding))
         # the firmware entry: a copy of Windows' own, pointed at No-Stick's loader, kept at the END of the order
         $out = bcdedit /copy '{bootmgr}' /d 'No-Stick'
         $id = Get-FirstGuid $out
@@ -249,7 +328,7 @@ function Do-Install {
         Say 'Restart the PC. You should see the No-Stick menu: choose "Windows 11".'
         Say 'When Windows is back, No-Stick is made the first thing this PC shows.'
         Say 'If the menu does not appear, the PC simply starts Windows as before and nothing more is changed.'
-        if (-not $withOs) { Say "To add the No-Stick OS (the menu editor), put nostick-os.iso in $Dir and use Repair boot, or run 'uninstall' then 'install' again." }
+        if (-not $withOs) { Say "To add the No-Stick OS (the menu editor) to the menu:  install-nostick.ps1 os" }
         $r.warn | ForEach-Object { Say "note: $_" }
     } finally { Dismount-Esp $e }
 }
@@ -339,5 +418,6 @@ switch ($Mode) {
     'trial'     { Do-Trial }
     'confirm'   { Do-Confirm }
     'status'    { Do-Status }
+    'os'        { Do-Os }
     'uninstall' { Do-Uninstall }
 }
