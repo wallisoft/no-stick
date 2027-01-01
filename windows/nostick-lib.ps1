@@ -381,5 +381,38 @@ switch ($Cmd) {
         Write-Lf "$NS\nostick.cfg" $new
         Out "Menu written ($(([regex]::Matches($new, 'menuentry')).Count) lines). The previous one is kept beside it."
     }
+    'move' {
+        Need-Esp; $items = Items
+        $me = @($items | Where-Object { $_.id -eq $A })[0]; if (-not $me) { Die 'That item was not found.' }
+        $key = Group-Of $me
+        $ids = @($items | Where-Object { (Group-Of $_) -eq $key } | ForEach-Object { $_.id })
+        $new = @($ids); $p = [array]::IndexOf($new, $A); $q = if ($B -eq 'up') { $p - 1 } else { $p + 1 }
+        if ($q -ge 0 -and $q -lt $new.Count) { $t = $new[$p]; $new[$p] = $new[$q]; $new[$q] = $t }
+        $l = @(Conf-Lines | Where-Object { $x = $_; -not ($ids | Where-Object { $x -eq "order=$_" }) })
+        $l += @($new | ForEach-Object { "order=$_" })
+        Write-Lf "$NS\menu.conf" (($l -join "`n") + "`n")
+    }
+    'action' {
+        Need-Esp
+        if ($A -eq 'add') {
+            $t = ($B -replace '["|\\$`]', ''); if ($t.Length -gt 60) { $t = $t.Substring(0, 60) }
+            if (-not $t -or -not $C) { Die 'An action needs a name and at least one command.' }
+            $n = (($t.ToLower() -replace '[^a-z0-9]', '-') -replace '-+', '-').Trim('-'); if (-not $n) { $n = 'action' }
+            if ((($C -split '\{').Count) -ne (($C -split '\}').Count)) { Die 'The boot menu would not understand that command, so nothing was added.' }
+            New-Item -ItemType Directory -Force "$NS\actions" | Out-Null
+            Write-Lf "$NS\actions\$n.cfg" ("# title: $t`n" + ($C -replace "`r", '') + "`n")
+            Out "Added: $t"
+        } elseif ($A -eq 'remove') {
+            $n = $B -replace '^act:', ''
+            if (@('restart', 'poweroff', 'firmware', '') -contains $n) { Die 'That one is built in. Hide it instead.' }
+            Remove-Item -LiteralPath "$NS\actions\$n.cfg" -Force -ErrorAction SilentlyContinue; Out 'Removed.'
+        }
+    }
+    'original' {
+        bcdedit /set '{fwbootmgr}' displayorder '{bootmgr}' /addfirst | Out-Null
+        if ($LASTEXITCODE -ne 0) { Die 'The firmware refused the change.' }
+        Out "Done. This PC starts Windows directly again. No-Stick is still in the firmware's own boot list and its files are untouched."
+    }
+    { $_ -in 'app', 'kato', 'os' } { exit 0 }     # the live CD's own settings: nothing to answer on Windows
     default { Out 'usage: nostick-lib scan | lines | menu | write | conf | parts | firmware | changed | hide ID | show ID | default [ID] | timeout SECONDS | rename ID [TITLE] | next [ID]'; exit 2 }
 }

@@ -505,6 +505,66 @@ OnClick=UnhookMenu
 @Script Load
 Interpreter=lua
 <<LUA
+-- On Windows the app runs exactly as it does in the No-Stick OS (the live CD). There the app asks one helper,
+-- nostick-lib, about the PC; on Windows a PowerShell helper answers the same questions in the same format.
+-- This layer is the go-between: it takes the shell lines the app sends and hands the ones that matter to that helper.
+if package.config:sub(1, 1) == "\\" and not NS_WIN then
+    NS_WIN = true
+    NS_VML = Vml
+    local lib = os.getenv("NOSTICK_LIB") or ((os.getenv("ProgramFiles") or "C:\\Program Files") .. "\\No-Stick\\nostick-lib.ps1")
+    local function split(s)               -- a shell line as commands of words; quotes honoured; ; && and | end a command
+        local cmds, cur, w, q, has, piped = {}, {}, "", nil, false, false
+        local function endw() if has then cur[#cur + 1] = w end; w = ""; has = false end
+        local function endc(sep) endw(); if #cur > 0 and not piped then cmds[#cmds + 1] = cur end; cur = {}; piped = (sep == "|") end
+        local i = 1
+        while i <= #s do
+            local c, d = s:sub(i, i), s:sub(i + 1, i + 1)
+            if q then
+                if c == q then q = nil else w = w .. c end
+            elseif c == "'" or c == '"' then q = c; has = true
+            elseif c == ";" or c == "\n" then endc(";")
+            elseif c == "&" and d == "&" then endc(";"); i = i + 1
+            elseif c == "|" and d == "|" then endc(";"); i = i + 1
+            elseif c == "|" then endc("|")
+            elseif c:match("%s") then endw()
+            else w = w .. c; has = true end
+            i = i + 1
+        end
+        endc(";")
+        return cmds
+    end
+    local function helper(args)
+        local q = {}
+        for i, a in ipairs(args) do q[i] = '"' .. tostring(a):gsub('"', "") .. '"' end
+        local p = io.popen('powershell -NoProfile -ExecutionPolicy Bypass -File "' .. lib .. '" ' .. table.concat(q, " ") .. " 2>&1")
+        if not p then return "" end
+        local out = p:read("a") or ""; p:close()
+        return (out:gsub("\r", ""))
+    end
+    local function shell(s)
+        s = tostring(s or "")
+        if s:find("nsiso=", 1, true) then return "yes\n" end                 -- "am I the live CD?": on Windows, behave as it does
+        local out = ""
+        for _, words in ipairs(split(s)) do
+            local a, skip = {}, false
+            for _, x in ipairs(words) do
+                if skip then skip = false
+                elseif x == ">" or x == ">>" or x == "2>" then skip = true
+                elseif not x:match("^%d?>") then a[#a + 1] = x end
+            end
+            if a[1] == "nostick-lib" then table.remove(a, 1); out = out .. helper(a)
+            elseif a[1] == "systemctl" and a[2] == "reboot" then os.execute("shutdown /r /t 0")
+            elseif a[1] == "systemctl" and a[2] == "poweroff" then os.execute("shutdown /s /t 0")
+            elseif a[1] == "echo" and a[2] == "$HOME" then out = out .. (os.getenv("USERPROFILE") or "") .. "\n" end
+        end
+        return out
+    end
+    Vml = function(c, ...)
+        if c == "Shell" then return shell((...)) end
+        return NS_VML(c, ...)
+    end
+end
+
 local function run(cmd)
     return (Vml("Shell", cmd):gsub("%s+$", ""))        -- trim trailing whitespace/newlines
 end
@@ -737,7 +797,7 @@ if NS_OS then
         local kind, id, title, dev, path, state = line:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|")
         if kind then
             local ready = (state == "ready")
-            LIBRARY[#LIBRARY + 1] = {kind = KIND[kind] or kind, name = title, file = "/dev/" .. dev .. "  " .. path, side = "", id = id,
+            LIBRARY[#LIBRARY + 1] = {kind = KIND[kind] or kind, name = title, file = (NS_WIN and "" or "/dev/") .. dev .. "  " .. path, side = "", id = id,
                 inmenu = ready and not NS_HIDE[id], prepared = ready, bootable = ready, oskind = kind,
                 detail = ready and ("on " .. dev) or state}
         end
