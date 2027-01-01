@@ -1,6 +1,7 @@
 ; No-Stick for Windows 11: the setup program. Built on a Windows PC with Inno Setup 6:
 ;   ISCC /DAppVersion=0.9.1 /DPayload=C:\path\to\no-stick-windows  windows\no-stick.iss
-; Payload is the unpacked no-stick-windows.zip (windows/build-payload.sh makes it on Linux), with setup-step.ps1 beside it.
+; windows/build-setup.sh gathers the payload on Linux (loader, theme, installer script, the app, the Visualised runtime)
+; and runs this on the Windows PC it is given. Bob does that from the recipe.
 ; For a test build the image can come from somewhere else:  No-Stick-Setup.exe /FROM=https://.../nostick-os.iso
 #ifndef AppVersion
   #define AppVersion "0.0"
@@ -32,16 +33,15 @@ UninstallDisplayName=No-Stick boot menu
 InfoBeforeFile=setup-before.txt
 
 [Tasks]
+Name: "desktopicon"; Description: "A No-Stick icon on the desktop"; Flags: unchecked
 Name: "os"; Description: "Download nostick-os.iso live CD (recommended)"; GroupDescription: "No-Stick admin: the menu editor, and where you add and install systems. About 700 MB."
 
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
-Source: "setup-step.ps1"; DestDir: "{app}"; Flags: ignoreversion
-Source: "nostick-console.ps1"; DestDir: "{app}"; Flags: ignoreversion
-Source: "no-stick.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\No-Stick"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\nostick-console.ps1"""; IconFilename: "{app}\no-stick.ico"; Comment: "No-Stick: restart into No-Stick admin, status, the live CD"
+Name: "{autoprograms}\No-Stick"; Filename: "{app}\No-Stick.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\no-stick.ico"; Flags: runminimized; Comment: "No-Stick: your library, this PC's partitions and the boot menu"
+Name: "{autodesktop}\No-Stick"; Filename: "{app}\No-Stick.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\no-stick.ico"; Flags: runminimized; Tasks: desktopicon
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-nostick.ps1"" uninstall"; Flags: waituntilterminated; RunOnceId: "NoStickMenuOut"

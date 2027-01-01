@@ -22,6 +22,15 @@ Kind=command
 Run=windows/build-payload.sh dist
 Results=dist/no-stick-windows.zip
 
+# The Windows setup program (what the website's Windows button downloads): the app, the Visualised runtime,
+# No-Stick's loader and the installer, packed by Inno Setup on the Windows PC. Nothing is installed there.
+@Build Setup
+Text=Windows setup program
+Machine=a8
+Kind=script
+Run=windows/build-setup.sh {host}
+Results=dist/No-Stick-Setup.exe
+
 # The No-Stick OS image, built from nothing (about ten minutes; needs sudo and debootstrap here).
 # It has its own version, in os/VERSION, and fails if the image has any way in or any test tool.
 @Build OS
