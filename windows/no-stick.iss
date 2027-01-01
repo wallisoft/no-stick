@@ -37,6 +37,11 @@ Name: "os"; Description: "Download nostick-os.iso live CD (recommended)"; GroupD
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "setup-step.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "nostick-console.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "no-stick.ico"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\No-Stick"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\nostick-console.ps1"""; IconFilename: "{app}\no-stick.ico"; Comment: "No-Stick: restart into No-Stick admin, status, the live CD"
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-nostick.ps1"" uninstall"; Flags: waituntilterminated; RunOnceId: "NoStickMenuOut"

@@ -6,6 +6,7 @@ No-Stick for Windows 11: puts No-Stick's own boot menu on this PC, safely.
     install-nostick.ps1 trial       try it once more at the next restart
     install-nostick.ps1 confirm     (runs by itself after the trial) make it first only if it really worked
     install-nostick.ps1 status      what is installed and what the PC starts first
+    install-nostick.ps1 admin       restart this PC straight into No-Stick admin (the live CD), once
     install-nostick.ps1 os          download the No-Stick OS (the menu editor, about 700 MB) and add it to the menu
     install-nostick.ps1 uninstall   take the menu out again; your files in C:\NoStick are kept
 
@@ -17,7 +18,7 @@ How it stays safe:
 Only stock Windows commands are used (bcdedit, mountvol, Copy-Item, scheduled tasks).
 #>
 param(
-    [Parameter(Position = 0)][ValidateSet('check', 'install', 'trial', 'confirm', 'status', 'os', 'uninstall')][string]$Mode = 'check',
+    [Parameter(Position = 0)][ValidateSet('check', 'install', 'trial', 'confirm', 'status', 'admin', 'os', 'uninstall')][string]$Mode = 'check',
     [string]$From = ''      # os: where to fetch nostick-os.iso from (default: the latest release)
 )
 $ErrorActionPreference = 'Stop'
@@ -251,6 +252,37 @@ function Do-Os {
     } finally { Dismount-Esp $e }
 }
 
+function Do-Admin {
+    if (-not (Test-Admin)) { Refuse 'This needs an administrator PowerShell window.' }
+    $id = Get-MenuId
+    if (-not $id) { Refuse "No-Stick's menu is not installed here." }
+    if (Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue) { Refuse 'The menu is still on trial. Restart, choose "Windows 11" in the menu, and try this again when Windows is back.' }
+    $e = Mount-Esp
+    try {
+        $n = "$e\EFI\NoStick"
+        # find the menu line that starts the live CD, by its id (inside a submenu the path is SUBMENU>LINE)
+        $sub = ''; $last = ''; $lastIn = $false; $want = ''
+        foreach ($l in [IO.File]::ReadAllLines("$n\nostick.cfg")) {
+            if ($l -match '^submenu .*--id "([^"]+)"') { $sub = $Matches[1] }
+            elseif ($l -match '^(\s*)menuentry .*--id "([^"]+)"') { $last = $Matches[2]; $lastIn = ($Matches[1].Length -gt 0) }
+            elseif ($l -match '/NoStick/nostick-os\.iso' -and $last) { $want = $(if ($lastIn -and $sub) { "$sub>$last" } else { $last }); break }
+        }
+        if (-not $want) { Refuse 'The live CD is not on the menu yet. Add it with:  install-nostick.ps1 os' }
+        $keep = @()
+        if (Test-Path "$n\grubenv") { $keep = @([IO.File]::ReadAllLines("$n\grubenv") | Where-Object { $_ -and $_ -notmatch '^#' -and $_ -notmatch '^next_entry=' }) }
+        $body = "# GRUB Environment Block`n" + (($keep + "next_entry=$want") -join "`n") + "`n"
+        if ($body.Length -gt 1024) { Refuse 'The menu''s settings block is full.' }
+        Note "ABOUT TO: ask the menu to start '$want' (No-Stick admin) once, then restart this PC. The menu clears the request as it uses it. UNDO: none needed; the next start after that is as usual."
+        [IO.File]::WriteAllBytes("$n\grubenv", [Text.Encoding]::ASCII.GetBytes($body + ('#' * (1024 - $body.Length))))
+    } finally { Dismount-Esp $e }
+    if ((Get-FwOrder)[0] -ne $id) {
+        Note "ABOUT TO: ask the firmware to start No-Stick $id ONCE at the next restart (it is not first in the start order). UNDO: bcdedit /deletevalue {fwbootmgr} bootsequence"
+        bcdedit /set '{fwbootmgr}' bootsequence $id | Out-Null
+    }
+    Say 'Restarting into No-Stick admin in 5 seconds.'
+    shutdown /r /t 5 | Out-Null
+}
+
 function Do-Check {
     $r = Get-Readiness
     if ($r.stop.Count) { Say 'This PC is not ready for No-Stick:'; $r.stop | ForEach-Object { Say "  - $_" } }
@@ -419,5 +451,6 @@ switch ($Mode) {
     'confirm'   { Do-Confirm }
     'status'    { Do-Status }
     'os'        { Do-Os }
+    'admin'     { Do-Admin }
     'uninstall' { Do-Uninstall }
 }
