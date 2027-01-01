@@ -18,7 +18,7 @@
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
 Title=No-Stick
-Version=0.9.6
+Version=0.9.7
 AppBar=true
 Terms=https://tiny-web.uk/terms.php
 About=Start anything on this PC. No USB stick. https://no-stick.uk
@@ -97,6 +97,44 @@ Parent=PartButtons
 Content=Make room...
 FontSize=13
 OnClick=PartShrink
+
+@TextBlock PartRepairLabel
+Parent=PartButtons
+Text=REPAIR
+FontSize=13
+FontWeight=Bold
+Foreground=#2563EB
+Margin=0,6,0,0
+
+@Button btnPHealth
+Parent=PartButtons
+Content=Disk health
+FontSize=13
+OnClick=PartHealth
+
+@Button btnPRepair
+Parent=PartButtons
+Content=Repair...
+FontSize=13
+OnClick=PartRepair
+
+@Button btnPRescue
+Parent=PartButtons
+Content=Rescue files...
+FontSize=13
+OnClick=PartRescue
+
+@Button btnPPass
+Parent=PartButtons
+Content=Reset a password...
+FontSize=13
+OnClick=PartPassword
+
+@Button btnPGrub
+Parent=PartButtons
+Content=Reinstall Linux boot...
+FontSize=13
+OnClick=PartGrub
 
 @StackPanel MenuButtons
 Parent=SideDock
@@ -904,7 +942,7 @@ do
     end
     ns_parts_draw()
     local can = (NS_PSEL and NS_PARTS[NS_PSEL]) and "true" or "false"
-    for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", can) end
+    for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink", "btnPHealth", "btnPRepair", "btnPRescue", "btnPPass", "btnPGrub"}) do Vml("SetProperty", b, "IsEnabled", can) end
 end
 
 -- the Boot menu tab: the menu as it will appear, in the boot menu's own colours. Click a line to choose it.
@@ -2295,7 +2333,7 @@ local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
 if not n or not NS_PARTS or not NS_PARTS[n] then return end
 NS_PSEL = n
 for i = 1, #NS_PARTS do Vml("SetProperty", "prow" .. i, "Background", (i == n) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF")) end
-for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink"}) do Vml("SetProperty", b, "IsEnabled", "true") end
+for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink", "btnPHealth", "btnPRepair", "btnPRescue", "btnPPass", "btnPGrub"}) do Vml("SetProperty", b, "IsEnabled", "true") end
 Vml("SetStatusText", "/dev/" .. NS_PARTS[n].name .. "     " .. NS_PARTS[n].size .. "     " .. NS_PARTS[n].what)
 LUA
 
@@ -2369,6 +2407,133 @@ Vml("SetStatusText", "Checking /dev/" .. pt.name .. " (changes nothing)...")
 local out = Vml("Shell", cmd .. " 2>&1 | tail -12")
 Vml("SetStatusText", "Checked /dev/" .. pt.name)
 Vml("InfoDialog", (out and out ~= "") and out or "The check gave no report.", "Check /dev/" .. pt.name .. " (nothing was changed)")
+LUA
+
+@Script PartHealth
+Interpreter=lua
+<<LUA
+-- what the drive says about its own condition (reads only)
+local pt = NS_PSEL and NS_PARTS and NS_PARTS[NS_PSEL]
+if not pt then return end
+if not NS_OS then return Vml("InfoDialog", "The repair tools are in No-Stick admin (the No-Stick OS), where no partition is in use.", "Disk health") end
+local out = Vml("Shell", "nostick-lib health '" .. pt.name .. "' 2>&1") or ""
+local verdict, rest = out:match("^(%a+)\n?(.*)$")
+local head = ({fine = "This drive is fine.", wearing = "This drive is showing wear. Keep a backup of anything on it.",
+               failing = "This drive is failing. Copy anything you need off it now (Rescue files).",
+               unknown = "This drive's health could not be read."})[verdict or ""] or "This drive's health could not be read."
+Vml("InfoDialog", head .. "\n\n" .. (rest or ""), "Disk health")
+LUA
+
+@Script PartRepair
+Interpreter=lua
+<<LUA
+-- repair the selected partition (it must not be in use)
+local pt = NS_PSEL and NS_PARTS and NS_PARTS[NS_PSEL]
+if not pt then return end
+if not NS_OS then return Vml("InfoDialog", "The repair tools are in No-Stick admin (the No-Stick OS), where no partition is in use.", "Repair") end
+local extra = ""
+if pt.fs == "ext4" or pt.fs == "ext3" or pt.fs == "ext2" or pt.fs == "vfat" then
+    if Vml("ConfirmDialog", "Check /dev/" .. pt.name .. " and repair whatever is wrong with it?\n\nA repair changes the partition. If the drive itself is failing (see Disk health), rescue your files first.", "Repair /dev/" .. pt.name) ~= "true" then return end
+elseif pt.fs == "ntfs" then
+    if Vml("ConfirmDialog", "A Windows drive is properly repaired by Windows itself (chkdsk).\n\nWhat can be done from here is to clear its 'not shut down properly' mark so that it opens again. Windows then checks the drive the next time it starts.\n\nClear the mark on /dev/" .. pt.name .. "?", "Repair /dev/" .. pt.name) ~= "true" then return end
+    if Vml("ConfirmDialog", "If Windows was hibernated, or shut down with Fast Startup on, it has a saved session on this drive.\n\nRemove that saved session too? Anything that was left open and unsaved in Windows is lost.\n\n(Choose No to leave it alone.)", "Repair /dev/" .. pt.name) == "true" then extra = " hiber" end
+else
+    return Vml("InfoDialog", "There is no repair for this kind of partition here.", "Repair")
+end
+Vml("SetProperty", "JobBar", "IsVisible", "true")
+Vml("SetProperty", "jobTitle", "Text", "Repairing /dev/" .. pt.name)
+Vml("SetProperty", "joblog", "Items", "")
+CURRENT_JOB = Vml("RunProcess", "nostick-lib fix '" .. pt.name .. "'" .. extra .. " 2>&1", "joblog", "PartJobDone", "bash")
+LUA
+
+@Script PartJobDone
+Interpreter=lua
+<<LUA
+local ok = Vml("GetSetting", "exit_code") == "0"
+Vml("SetStatusText", ok and "Finished" or "Finished with problems: see the log")
+if ok then Vml("SetProperty", "JobBar", "IsVisible", "false") end
+Vml("RunScript", "Load")
+LUA
+
+@Script PartRescue
+Interpreter=lua
+<<LUA
+-- copy a folder off the selected partition onto another drive
+local pt = NS_PSEL and NS_PARTS and NS_PARTS[NS_PSEL]
+if not pt then return end
+if not NS_OS then return Vml("InfoDialog", "The repair tools are in No-Stick admin (the No-Stick OS), where no partition is in use.", "Rescue files") end
+local list, pick = "", {}
+for _, o in ipairs(NS_PARTS) do
+    if o.name ~= pt.name and (o.fs == "ntfs" or o.fs == "ext4" or o.fs == "exfat" or o.fs == "vfat") and o.what ~= "Boot partition" then
+        pick[#pick + 1] = o
+        list = list .. #pick .. "   /dev/" .. o.name .. "   " .. o.size .. "   " .. (o.free ~= "" and (o.free .. " free   ") or "") .. o.label .. "  " .. o.what .. "\n"
+    end
+end
+if #pick == 0 then return Vml("InfoDialog", "There is no other drive to copy onto. Plug in a USB disk and open this tab again.", "Rescue files") end
+local folder = Vml("PromptDialog", "Rescue files from /dev/" .. pt.name, "Which folder should be copied? For a Windows drive that is usually Users; for Linux, home.", (pt.what or ""):match("Windows") and "Users" or "home")
+folder = (folder or ""):gsub("^[/\\]+", ""):gsub("'", "")
+if folder == "" then return end
+local n = tonumber(Vml("PromptDialog", "Rescue files from /dev/" .. pt.name, "Copy it onto which drive?\n\n" .. list .. "\nType its number. The copy goes in a new folder called rescued-(date); nothing already there is changed.", ""))
+local dst = n and pick[n]
+if not dst then return end
+Vml("SetProperty", "JobBar", "IsVisible", "true")
+Vml("SetProperty", "jobTitle", "Text", "Copying " .. folder .. " from /dev/" .. pt.name .. " to /dev/" .. dst.name)
+Vml("SetProperty", "joblog", "Items", "")
+CURRENT_JOB = Vml("RunProcess", "nostick-lib rescue '" .. pt.name .. "' '" .. dst.name .. "' '" .. folder .. "' 2>&1", "joblog", "PartJobDone", "bash")
+LUA
+
+@Script PartPassword
+Interpreter=lua
+<<LUA
+-- reset a forgotten password on the selected Windows or Linux partition
+local pt = NS_PSEL and NS_PARTS and NS_PARTS[NS_PSEL]
+if not pt then return end
+if not NS_OS then return Vml("InfoDialog", "The repair tools are in No-Stick admin (the No-Stick OS), where no partition is in use.", "Reset a password") end
+local raw = Vml("Shell", "nostick-lib users '" .. pt.name .. "' 2>&1") or ""
+local users, kind, list = {}, nil, ""
+for line in (raw .. "\n"):gmatch("([^\n]+)") do
+    local k, name, adm, lock = line:match("^(%a+)|([^|]*)|?([^|]*)|?(.*)$")
+    if k == "ERR" then return Vml("InfoDialog", name, "Reset a password") end
+    if k == "win" or k == "linux" then
+        kind = k; users[#users + 1] = name
+        list = list .. #users .. "   " .. name .. ((adm or "") ~= "" and ("   (" .. (adm == "ADMIN" and "administrator" or adm) .. ")") or "") .. ((lock or ""):match("dis") and "   disabled" or "") .. "\n"
+    end
+end
+if #users == 0 then return Vml("InfoDialog", "No accounts were found on /dev/" .. pt.name .. ".", "Reset a password") end
+if Vml("ConfirmDialog", "This is for a PC that is yours, or that you have been asked to repair.\n\n" ..
+    (kind == "win" and "It clears the password of a LOCAL Windows account, so that it signs in with none. An account that signs in with a Microsoft account (an email address) is reset at account.microsoft.com, not here. Files that account encrypted with Windows' own file encryption can no longer be read.\n\n"
+                   or "It sets a new password for a Linux account.\n\n") ..
+    "Carry on?", "Reset a password") ~= "true" then return end
+local n = tonumber(Vml("PromptDialog", "Reset a password", "Accounts on /dev/" .. pt.name .. ":\n\n" .. list .. "\nType the number of the account:", ""))
+local user = n and users[n]
+if not user then return end
+local out
+if kind == "win" then
+    if Vml("ConfirmDialog", "Clear the Windows password of '" .. user .. "'?", "Reset a password") ~= "true" then return end
+    out = Vml("Shell", "nostick-lib setpw '" .. pt.name .. "' '" .. user:gsub("'", "") .. "' 2>&1 </dev/null")
+else
+    local pw = Vml("PromptDialog", "Reset a password", "The new password for '" .. user .. "':", "") or ""
+    if pw == "" then return end
+    if (Vml("PromptDialog", "Reset a password", "Type it once more:", "") or "") ~= pw then return Vml("InfoDialog", "Those two did not match. Nothing was changed.", "Reset a password") end
+    local f = os.tmpname(); local h = io.open(f, "w"); h:write(pw .. "\n"); h:close()
+    out = Vml("Shell", "nostick-lib setpw '" .. pt.name .. "' '" .. user .. "' < '" .. f .. "' 2>&1; rm -f '" .. f .. "'")
+end
+Vml("InfoDialog", (out and out ~= "") and out or "No reply.", "Reset a password")
+LUA
+
+@Script PartGrub
+Interpreter=lua
+<<LUA
+-- put an installed Linux's own boot loader back (for a Linux that no longer appears when the PC starts)
+local pt = NS_PSEL and NS_PARTS and NS_PARTS[NS_PSEL]
+if not pt then return end
+if not NS_OS then return Vml("InfoDialog", "The repair tools are in No-Stick admin (the No-Stick OS), where no partition is in use.", "Reinstall Linux boot") end
+if pt.fs ~= "ext4" and pt.fs ~= "btrfs" then return Vml("InfoDialog", "Select the partition the Linux system is installed on.", "Reinstall Linux boot") end
+if Vml("ConfirmDialog", "Reinstall the boot loader of the Linux on /dev/" .. pt.name .. "?\n\nIt uses that Linux's own tools, and puts its entry back in this PC's firmware and its own menu. No-Stick's menu and Windows are not touched.", "Reinstall Linux boot") ~= "true" then return end
+Vml("SetProperty", "JobBar", "IsVisible", "true")
+Vml("SetProperty", "jobTitle", "Text", "Reinstalling the boot loader of /dev/" .. pt.name)
+Vml("SetProperty", "joblog", "Items", "")
+CURRENT_JOB = Vml("RunProcess", "nostick-lib regrub '" .. pt.name .. "' 2>&1", "joblog", "PartJobDone", "bash")
 LUA
 
 @Script PartShrink

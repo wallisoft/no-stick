@@ -41,6 +41,27 @@ come back.
 drive), in an emulator. A whole install from start to finish on a real PC is still to be tested. Debian, Ubuntu
 and Mint are the families with a tested recipe.
 
+## Repair tools
+
+The Partitions tab has a REPAIR group. Select a partition, then:
+
+- **Disk health** reads what the drive reports about its own condition and says whether it is fine, wearing or
+  failing. It changes nothing.
+- **Repair...** checks a Linux or FAT partition and repairs what is wrong. For a Windows drive it can clear the
+  "not shut down properly" mark, and, only if you say so, remove a hibernated session; Windows then checks the
+  drive itself. A partition that is in use, including the drive the No-Stick OS is running from, is refused.
+- **Rescue files...** copies a folder (Users on Windows, home on Linux) onto another drive, into a new folder
+  called rescued-(date). Nothing already on that drive is changed.
+- **Reset a password...** is for a PC that is yours or that you have been asked to repair. On Windows it clears
+  the password of a local account; a Microsoft account is reset at account.microsoft.com, not here. On Linux it
+  sets a new password. The accounts file as it was is kept beside the new one. A BitLocker-encrypted drive
+  cannot be opened, so none of this works on one.
+- **Reinstall Linux boot...** puts an installed Linux's own boot loader back, using that Linux's own tools.
+
+**Status:** health, repair of a Linux partition, rescue and both kinds of password reset have been run in an
+emulator against test drives. Clearing a Windows drive's mark and reinstalling a Linux boot loader have not been
+run yet.
+
 ## Wi-Fi
 
 A network cable works without setting up. For Wi-Fi, open the gear and choose **Join a network...**: pick the

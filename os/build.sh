@@ -12,6 +12,7 @@ $REPO/add-screen-and-splash.sh
 $REPO/add-hardware.sh
 $REPO/add-builder.sh
 $REPO/add-wifi.sh
+$REPO/add-repair.sh
 $REPO/add-kato.sh
 if [ "$1" = "--test" ]; then $REPO/add-test-access.sh; $REPO/add-test-tools.sh; fi
 $REPO/build-image.sh

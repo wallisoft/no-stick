@@ -136,7 +136,7 @@ parts() {   # every partition:  NAME|SIZE|FORMAT|LABEL|WHAT IS ON IT|USED|FREE|M
     scan > $M/scan.txt 2>/dev/null
     lsblk -rno NAME,TYPE,SIZE,FSTYPE,LABEL | awk '$2=="part"{print $1"|"$3"|"$4"|"$5}' | while IFS='|' read n size fs label; do
         what=""; used=""; free=""; mid=""
-        case "$fs" in ntfs) o="-t ntfs3 -o ro" ;; ext4) o="-t ext4 -o ro,noload" ;; vfat) o="-t vfat -o ro" ;; *) o="" ;; esac
+        case "$fs" in ntfs) o="-t ntfs3 -o ro" ;; ext4) o="-t ext4 -o ro,noload" ;; vfat) o="-t vfat -o ro" ;; exfat) o="-t exfat -o ro" ;; *) o="" ;; esac
         if [ -n "$o" ]; then
             m=$M/part; mkdir -p $m
             if mount $o /dev/$n $m 2>/dev/null; then
@@ -188,6 +188,142 @@ host() {   # host rw DEV: open that drive for writing and say where | host done:
         elif mountpoint -q $H; then umount $H 2>/dev/null || umount -l $H; fi
         echo ok ;;
     esac
+}
+
+# ---- repair helpers (the Partitions tab's buttons) -------------------------------------------------------------
+rmnt() {   # rmnt DEV ro|rw SLOT: open a partition and say where. One already open (this image may run from it) is reused.
+    d=$1; mode=$2; slot=$3
+    cur=$(findmnt -rno TARGET -S /dev/$d | head -1)
+    if [ -n "$cur" ]; then
+        if [ "$mode" = rw ] && ! findmnt -rno OPTIONS "$cur" | tr ',' '\n' | grep -qx rw; then
+            mount -o remount,rw "$cur" 2>/dev/null || return 1; echo "$cur" > $M/rep.$slot.remounted
+        fi
+        echo "$cur"; return 0
+    fi
+    t=$(blkid -s TYPE -o value /dev/$d)
+    case "$t" in ntfs) o="-t ntfs3" ;; ext4|ext3|ext2) o="-t ext4" ;; vfat) o="-t vfat" ;; exfat) o="-t exfat" ;; btrfs) o="-t btrfs" ;; *) return 2 ;; esac
+    m=$M/rep.$slot; mkdir -p $m
+    mount $o -o $mode /dev/$d $m 2>/dev/null || return 1
+    echo $m
+}
+rumnt() {  # rumnt SLOT
+    sync
+    if [ -f $M/rep.$1.remounted ]; then mount -o remount,ro "$(cat $M/rep.$1.remounted)" 2>/dev/null; rm -f $M/rep.$1.remounted
+    elif mountpoint -q $M/rep.$1; then umount -R $M/rep.$1 2>/dev/null || umount -l $M/rep.$1; fi
+}
+WHYRW="That drive will not open for writing. If it is a Windows drive, Windows was probably not shut down fully (hibernation or Fast Startup): start Windows, choose Restart, and come back here."
+
+health() {  # health DEV: first line fine|wearing|failing|unknown, then what the drive says about itself
+    command -v smartctl >/dev/null 2>&1 || { echo unknown; echo "The health tool is not in this image."; return; }
+    d=$1; p=$(lsblk -no PKNAME /dev/$d 2>/dev/null | head -1); [ -n "$p" ] && d=$p
+    out=$(smartctl -H -A -i /dev/$d 2>&1)
+    model=$(echo "$out" | sed -n 's/^\(Device Model\|Model Number\|Product\): *//p' | head -1)
+    size=$(lsblk -dno SIZE /dev/$d 2>/dev/null | tr -d ' ')
+    if ! echo "$out" | grep -q 'SMART overall-health\|SMART Health Status\|SMART/Health Information'; then
+        echo unknown; echo "/dev/$d ${model:+($model, $size) }does not report its health to this PC."; return
+    fi
+    v=fine; notes=""
+    note() { notes="$notes$1
+"; }
+    worse() { [ "$v" = failing ] || v=$1; }
+    echo "$out" | grep -q 'SMART overall-health.*FAILED\|SMART Health Status:.*FAIL' && { v=failing; note "The drive itself says it is failing. Copy anything you need off it now."; }
+    num() { echo "$1" | tr -cd '0-9'; }
+    used=$(num "$(echo "$out" | sed -n 's/^Percentage Used: *//p' | head -1)")
+    spare=$(num "$(echo "$out" | sed -n 's/^Available Spare: *//p' | head -1)")
+    sthr=$(num "$(echo "$out" | sed -n 's/^Available Spare Threshold: *//p' | head -1)")
+    merr=$(num "$(echo "$out" | sed -n 's/^Media and Data Integrity Errors: *//p' | head -1)")
+    hours=$(num "$(echo "$out" | sed -n 's/^Power On Hours: *//p' | head -1)")
+    attr() { echo "$out" | awk -v a="$1" '$2==a{print $10; exit}'; }
+    realloc=$(num "$(attr Reallocated_Sector_Ct)"); pend=$(num "$(attr Current_Pending_Sector)"); unc=$(num "$(attr Offline_Uncorrectable)")
+    [ -z "$hours" ] && hours=$(num "$(attr Power_On_Hours)")
+    if [ -n "$used" ]; then
+        note "Wear: $used% of its rated life used."
+        [ "$used" -ge 100 ] && { worse failing; note "It is past its rated life."; } || { [ "$used" -ge 80 ] && worse wearing; }
+    fi
+    if [ -n "$spare" ] && [ -n "$sthr" ] && [ "$spare" -lt "$sthr" ]; then worse failing; note "It has run out of spare blocks ($spare% left)."; fi
+    [ -n "$merr" ] && [ "$merr" -gt 0 ] && { worse wearing; note "It has recorded $merr data errors."; }
+    [ -n "$realloc" ] && [ "$realloc" -gt 0 ] && { worse wearing; note "$realloc bad areas have been swapped for spares."; }
+    [ -n "$pend" ] && [ "$pend" -gt 0 ] && { worse wearing; note "$pend areas are waiting to be checked after read errors."; }
+    [ -n "$unc" ] && [ "$unc" -gt 0 ] && { worse wearing; note "$unc areas could not be read."; }
+    [ -n "$hours" ] && note "Switched on for $hours hours in all."
+    echo "$v"; echo "/dev/$d${model:+  $model}${size:+  $size}"; printf '%s' "$notes"
+}
+
+fix() {     # fix DEV [hiber]: repair a partition that is not in use
+    d=$1; t=$(blkid -s TYPE -o value /dev/$d)
+    [ -n "$(findmnt -rno TARGET -S /dev/$d | head -1)" ] && { echo "That partition is in use right now (No-Stick admin may be running from it), so it cannot be repaired from here."; exit 1; }
+    case "$t" in
+    ext4|ext3|ext2) e2fsck -fy /dev/$d; rc=$?
+        if [ $rc -eq 0 ]; then echo "Finished: nothing was wrong."; elif [ $rc -le 2 ]; then echo "Finished: problems were found and repaired."; else echo "Finished, but not everything could be repaired (code $rc)."; exit 1; fi ;;
+    vfat) fsck.vfat -a -w /dev/$d; rc=$?; [ $rc -le 1 ] && echo "Finished." || { echo "Finished with problems (code $rc)."; exit 1; } ;;
+    ntfs)
+        if [ "$2" = hiber ]; then
+            mkdir -p $M/rep.h; mount -t ntfs-3g -o remove_hiberfile /dev/$d $M/rep.h 2>&1 | tail -2 && umount $M/rep.h && echo "Windows' saved session was removed."
+        fi
+        ntfsfix -d /dev/$d 2>&1 | tail -4; rc=$?
+        echo "Finished. Start Windows next: it checks the drive itself the first time." ;;
+    *) echo "There is no repair for this kind of partition here."; exit 1 ;;
+    esac
+}
+
+users() {   # users DEV:  win|NAME|admin?|locked?   or   linux|NAME
+    m=$(rmnt $1 ro u) || { echo "ERR|That partition could not be opened."; exit 1; }
+    if [ -f "$m/Windows/System32/config/SAM" ]; then
+        chntpw -l "$m/Windows/System32/config/SAM" 2>/dev/null | awk -F'|' '/^\| *[0-9a-f]+ *\|/{ n=$3; gsub(/^ +| +$/,"",n); a=$4; gsub(/ /,"",a); l=$5; gsub(/^ +| +$/,"",l); if (n!="") print "win|" n "|" a "|" l }'
+    elif [ -f "$m/etc/passwd" ]; then
+        awk -F: '($3>=1000 && $3<65000) || $1=="root" { print "linux|" $1 }' "$m/etc/passwd"
+    else echo "ERR|There is no Windows or Linux system on that partition."; fi
+    rumnt u
+}
+
+setpw() {   # setpw DEV USER: Windows = clear that account's password; Linux = set it to the line read from standard input
+    d=$1; u=$2
+    m=$(rmnt $d rw u) || { echo "$WHYRW"; exit 1; }
+    if [ -f "$m/Windows/System32/config/SAM" ]; then
+        cp "$m/Windows/System32/config/SAM" "$m/Windows/System32/config/SAM.before-no-stick" 2>/dev/null
+        printf '1\nq\ny\n' | chntpw -u "$u" "$m/Windows/System32/config/SAM" > $M/chn.log 2>&1
+        if grep -q 'Password cleared' $M/chn.log; then rumnt u; echo "Done. $u now signs in to Windows with no password. (The accounts file as it was is kept beside it.)"
+        else rumnt u; echo "That account's password could not be cleared."; tail -3 $M/chn.log; exit 1; fi
+    elif [ -f "$m/etc/shadow" ]; then
+        IFS= read -r pw
+        [ -n "$pw" ] || { rumnt u; echo "No password was given."; exit 1; }
+        cp -p "$m/etc/shadow" "$m/etc/shadow.before-no-stick"
+        # the new password, scrambled the way Linux stores it (SHA-512), put straight into the accounts file
+        h=$(printf '%s\n' "$pw" | LC_ALL=C perl -e '$p=<STDIN>; chomp $p; @c=("a".."z","A".."Z",0..9); $s=join("",map{$c[rand @c]}1..16); print crypt($p,"\$6\$$s\$")')
+        case "$h" in '$6$'*) ;; *) rumnt u; echo "The password could not be set."; exit 1 ;; esac
+        grep -q "^$u:" "$m/etc/shadow" || { rumnt u; echo "There is no account called $u there."; exit 1; }
+        awk -F: -v OFS=: -v u="$u" -v h="$h" -v d="$(( $(date +%s) / 86400 ))" '$1==u { $2=h; $3=d } { print }' "$m/etc/shadow.before-no-stick" > "$m/etc/shadow.new" && cat "$m/etc/shadow.new" > "$m/etc/shadow" && rm -f "$m/etc/shadow.new"
+        rumnt u; echo "Done. $u has the new password. (The accounts file as it was is kept beside it.)"
+    else rumnt u; echo "There is no Windows or Linux system on that partition."; exit 1; fi
+}
+
+regrub() {  # regrub DEV: put an installed Linux's own boot loader back, using its own tools
+    d=$1; [ -n "$(findmnt -rno TARGET -S /dev/$d | head -1)" ] && { echo "That partition is in use right now."; exit 1; }
+    m=$(rmnt $d rw g) || { echo "That partition will not open for writing."; exit 1; }
+    [ -f "$m/etc/os-release" ] || { rumnt g; echo "There is no Linux system on that partition."; exit 1; }
+    for x in dev dev/pts proc sys run; do mount --bind /$x $m/$x; done
+    mount -t efivarfs efivarfs $m/sys/firmware/efi/efivars 2>/dev/null
+    chroot $m /bin/sh -c 'mount -a 2>/dev/null
+        command -v grub-install >/dev/null 2>&1 || { echo "This Linux does not use GRUB, so there is nothing here to reinstall."; exit 9; }
+        grub-install 2>&1 | tail -2 || exit 1
+        if command -v update-grub >/dev/null 2>&1; then update-grub 2>&1 | tail -3; else grub-mkconfig -o /boot/grub/grub.cfg 2>&1 | tail -3; fi'
+    rc=$?
+    rumnt g
+    [ $rc -eq 0 ] && echo "Done. Its boot loader is back in place." || { [ $rc -eq 9 ] || echo "That did not finish (code $rc)."; exit 1; }
+}
+
+rescue() {  # rescue SRCDEV DSTDEV FOLDER: copy a folder off one drive onto another, into rescued-DATE
+    s=$1; t=$2; rel=${3#/}
+    [ "$s" != "$t" ] || { echo "Choose a different drive to copy onto."; exit 1; }
+    ms=$(rmnt $s ro a) || { echo "The drive to copy from could not be opened."; exit 1; }
+    [ -e "$ms/$rel" ] || { rumnt a; echo "There is no '$rel' on that drive."; exit 1; }
+    mt=$(rmnt $t rw b) || { rumnt a; echo "$WHYRW"; exit 1; }
+    dest="$mt/rescued-$(date +%Y%m%d-%H%M)"; mkdir -p "$dest"
+    echo "Copying /$rel to $(basename "$dest") on $t ..."
+    rsync -rlt --info=progress2 --no-inc-recursive "$ms/$rel" "$dest/" 2>&1 | stdbuf -oL tr '\r' '\n' | grep -v '^$'
+    rc=${PIPESTATUS:-0}
+    rumnt b; rumnt a
+    echo "Finished. The copy is in $(basename "$dest") on $t."
 }
 
 conf() { [ -f "$CONF" ] && sed -n "s/^$1=//p" "$CONF" | tr -d '\r'; }
@@ -459,6 +595,12 @@ case "$1" in
     hide|show|default|timeout) setconf "$1" "$2" ;;
     next) setnext "$2" ;;
     host) host "$2" "$3" ;;
+    health) health "$2" ;;
+    fix) fix "$2" "$3" ;;
+    users) users "$2" ;;
+    setpw) setpw "$2" "$3" ;;
+    regrub) regrub "$2" ;;
+    rescue) rescue "$2" "$3" "$4" ;;
     original) original ;;
     firmware)  # the systems in the firmware's start order, first to last (drives and network entries left out)
         command -v efibootmgr >/dev/null 2>&1 || exit 0
