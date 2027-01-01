@@ -37,3 +37,14 @@ benchmark.
   be damaged.
 - **Space:** a disk file takes room on the drive it sits on. Allow about 30 GB for a Linux system and more for
   Windows.
+
+## How much room to set aside
+
+- **A fresh Windows 11 or a fresh Linux uses roughly 15 GB.** The Windows 11 we built for testing came to 14 GB
+  before any updates or programs.
+- **Reserving about 30 GB is prudent.** That leaves room for updates and the things you install.
+- **The file grows with what is in it.** A disk file starts small and grows as the system inside it fills up, up to
+  the size you gave it.
+- **One thing to know about Windows:** while a Windows in a file is running, it wants room on the drive for its file
+  to reach that full size, and it stops with a "not enough space" error at start-up if there is not. So give a
+  Windows file a size the drive can really spare.
