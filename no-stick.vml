@@ -18,7 +18,7 @@
 # the bottom with the same height and bottom margin, which is what keeps them level on any font.
 @Window NoStick
 Title=No-Stick
-Version=0.9.8
+Version=0.9.9
 AppBar=true
 Terms=https://tiny-web.uk/terms.php
 About=Start anything on this PC. No USB stick. https://no-stick.uk
@@ -644,6 +644,9 @@ function ns_desktop_menu()
         local id, own, side = line:match("^([^|]+)|(.*)|([^|]+)$")
         if id then add(id, own, NS_DIR .. "/" .. side, side:match("%.off$") ~= nil, false) end
     end
+    for id, q in pairs(NS_PENDING or {}) do
+        add(id, q.name .. "      (added when you press Install)", nil, false, false); items[#items].fixed = true
+    end
     out = run("cd '" .. NS_DIR .. "/actions' 2>/dev/null && for a in *.cfg; do [ -f \"$a\" ] || continue; " ..
               "printf '%s|%s\\n' \"${a%.cfg}\" \"$(sed -n '1s/^# title: //p' \"$a\")\"; done")
     for line in (out .. "\n"):gmatch("([^\n]+)") do
@@ -822,6 +825,24 @@ end
 
 end   -- (not NS_OS)
 
+-- Items chosen for the menu that No-Stick has not looked into yet. Choosing is instant; the looking (which needs the
+-- password and a minute or two) is done when Install boot menu is pressed, together with everything else.
+NS_PENDING = {}
+if not NS_OS then
+    for l in (run("cat '" .. NS_DIR .. "/.pending' 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do
+        local mode, file, id, name = l:match("^([^|]+)|([^|]+)|([^|]+)|(.*)$")
+        if mode then NS_PENDING[id] = {mode = mode, file = file, name = name} end
+    end
+    for _, it in ipairs(LIBRARY) do if NS_PENDING[it.id] and not it.inmenu then it.inmenu = true; it.pending = true end end
+end
+function ns_pending_save()
+    local t = {}
+    for id, q in pairs(NS_PENDING) do t[#t + 1] = q.mode .. "|" .. q.file .. "|" .. id .. "|" .. q.name end
+    local f = io.open(NS_DIR .. "/.pending", "w")
+    if f then f:write(table.concat(t, "\n") .. (#t > 0 and "\n" or "")); f:close() end
+end
+
+function ns_lib_draw()
 -- one row per item: [marker] KIND name detail. The marker is a button: empty = not in the boot menu,
 -- orange = in the boot menu, green = in the boot menu and the default.
 Vml("ClearChildren", "libRows")
@@ -870,6 +891,9 @@ if #LIBRARY == 0 then
     Vml("SetProperty", "tx0", "Foreground", "#6B7280")
     Vml("SetProperty", "tx0", "Text", "Nothing yet - download a distro or add an ISO to begin.")
 end
+end
+ns_lib_draw()
+
 -- the Partitions tab: every partition on the PC, and what is on it
 Vml("ClearChildren", "partRows")
 NS_PARTS = {}
@@ -894,14 +918,35 @@ do
     NS_SYSDIR = NS_DIR .. "/systems"
     if not NS_OS then
         local esp = run("findmnt -no UUID /boot/efi 2>/dev/null")
-        local haswin = run("efibootmgr 2>/dev/null | grep -qi 'Windows Boot Manager' && echo yes") == "yes"
+        local fw = run("efibootmgr -v 2>/dev/null")
+        local haswin = fw:lower():find("windows boot manager", 1, true) ~= nil
         local winpart = run("lsblk -bnro NAME,FSTYPE,PARTTYPE,SIZE 2>/dev/null | awk '$2==\"ntfs\" && $3==\"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7\" { if ($4>m) { m=$4; n=$1 } } END { print n }'")
+        -- this system: the loader the firmware started it with
+        local cur = fw:match("BootCurrent: (%x+)")
+        local loader = cur and fw:match("Boot" .. cur .. "%*[^\n]-File%(([^)]+)%)")
+        if loader then loader = loader:gsub("\\", "/") end
+        local pretty = run(". /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\""):gsub('[^%w %.%-%(%)]', "")
+        local uuid = {}
+        for l in (run("lsblk -nro NAME,UUID 2>/dev/null") .. "\n"):gmatch("([^\n]+)") do local n, u = l:match("^(%S+) (%S+)$"); if n then uuid[n] = u end end
+        local head = "    insmod part_gpt\n    insmod part_msdos\n"
         NS_ESPUUID = esp
         for _, pt in ipairs(NS_PARTS) do
+            local key
             if haswin and esp ~= "" and pt.name == winpart then
-                pt.mid = "sys-windows"; pt.side = NS_SYSDIR .. "/windows.grub"; pt.title = "Windows"
+                key = "windows"; pt.title = "Windows"; pt.bitlocker = true
+                pt.entry = head .. "    insmod fat\n    insmod chain\n    search --no-floppy --fs-uuid --set=root " .. esp .. "\n    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n"
                 if pt.what == "" then pt.what = "Windows" end
+            elseif pt.what == "/" and loader and esp ~= "" then
+                key = "this"; pt.title = (pretty ~= "" and pretty or "This system")
+                pt.entry = head .. "    insmod fat\n    insmod chain\n    search --no-floppy --fs-uuid --set=root " .. esp .. "\n    chainloader " .. loader .. "\n"
+            elseif pt.fs == "iso9660" and uuid[pt.name] then
+                -- an ISO written onto a partition (or a stick): it is started with the menu it carries
+                key = "iso-" .. pt.name; pt.title = (pt.label ~= "" and pt.label or "ISO") .. " (on " .. pt.name .. ")"
+                pt.entry = head .. "    insmod iso9660\n    search --no-floppy --fs-uuid --set=root " .. uuid[pt.name] .. "\n" ..
+                    "    set prefix=($root)/boot/grub\n    if [ -f /boot/grub/loopback.cfg ]; then configfile /boot/grub/loopback.cfg; else configfile /boot/grub/grub.cfg; fi\n"
+                if pt.what == "" then pt.what = "ISO image" end
             end
+            if key then pt.mid = "sys-" .. key; pt.side = NS_SYSDIR .. "/" .. key .. ".grub" end
         end
     end
     function ns_part_on(pt)            -- is this partition's system on the menu?
@@ -1615,6 +1660,12 @@ elseif mode == "unhook" then
     steps = steps .. "bash \"$T\" unhook\n"
 end
 if mode ~= "skip" and mode ~= "unhook" then
+    for pid, q in pairs(NS_PENDING or {}) do
+        if q.file ~= file then
+            if q.mode == "prepare" then steps = steps .. "bash \"$T\" prepare '" .. q.file .. "' '" .. q.name .. "' \"$ME\"\n"
+            else steps = steps .. "bash \"$T\" iso '" .. q.file .. "' '" .. pid .. "' \"$ME\"\n" end
+        end
+    end
     steps = steps .. "bash \"$T\" menu '" .. NS_DIR .. "'\n"
 end
 if reboot then
@@ -1640,7 +1691,8 @@ Interpreter=lua
 local name = Vml("GetSetting", "ns_job_name")
 local reboot = Vml("GetSetting", "ns_job_reboot") == "1"
 if Vml("GetSetting", "exit_code") == "0" then
-    Vml("Shell", "rm -f '" .. NS_DIR .. "/.menu-changed'")
+    Vml("Shell", "rm -f '" .. NS_DIR .. "/.menu-changed' '" .. NS_DIR .. "/.pending'")
+    NS_PENDING = {}
     Vml("SetProperty", "JobBar", "IsVisible", "false")
     if reboot then
         Vml("InfoDialog", "Restart when you're ready.\n\nThe next restart boots '" .. name ..
@@ -1667,27 +1719,29 @@ if NS_OS then
     Vml("Shell", "nostick-lib " .. (item.inmenu and "hide" or "show") .. " '" .. item.id .. "' >/dev/null; nostick-lib write")
     return Vml("RunScript", "Load")
 end
--- the "Show in boot menu" tick. On: prepare if needed, then add. Off: hide (stays prepared, so on again is instant).
+-- the marker on a library row. Nothing is written to the boot menu here: the choice is kept, shown at once, and goes
+-- live with Install boot menu (like every other menu change).
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
-if not item then return end
+if not item or item.kind == "BAK" then return end
 if item.inmenu then
     if item.id == NS_DEFAULT then NS_DEFAULT = ""; ns_save_conf() end
-    ns_job{title = "Removing " .. item.name .. " from the boot menu", name = item.name,
-           pre = "mv -f '" .. item.side .. "' '" .. item.side .. ".off'"}
+    if item.pending then NS_PENDING[item.id] = nil; ns_pending_save(); item.pending = nil
+    else Vml("Shell", "mv -f '" .. item.side .. "' '" .. item.side .. ".off'") end
+    item.inmenu = false
 elseif item.prepared then
-    ns_job{title = "Adding " .. item.name .. " to the boot menu", name = item.name,
-           pre = "mv -f '" .. item.side .. ".off' '" .. item.side .. "'"}
+    Vml("Shell", "mv -f '" .. item.side .. ".off' '" .. item.side .. "'")
+    item.inmenu = true
 else
-    local what = (item.kind == "VHD")
-        and "No-Stick will look inside it, add the small boot helper it needs, and add it to the No-Stick menu. This takes a minute or two."
-        or  "No-Stick will add a live-boot entry for this ISO. The ISO itself is not changed."
-    if Vml("ConfirmDialog", "Add '" .. item.name .. "' to the boot menu?\n\n" .. what ..
-           "\n\nYour normal boot entries are not touched.", "Boot menu") ~= "true" then
-        return Vml("RunScript", "Selected")              -- put the tick back how it was
-    end
-    ns_job{title = "Adding " .. item.name .. " to the boot menu", name = item.name, file = item.file,
-           id = item.id, mode = (item.kind == "VHD") and "prepare" or "iso"}
+    NS_PENDING[item.id] = {mode = (item.kind == "VHD") and "prepare" or "iso", file = item.file, name = item.name}
+    ns_pending_save()
+    item.inmenu = true; item.pending = true
 end
+ns_lib_draw()
+Vml("RunScript", "Selected")
+ns_menu_changed()
+Vml("SetStatusText", (item.inmenu and ("Added " .. item.name) or ("Removed " .. item.name)) ..
+    ".  Press Install boot menu (Boot menu tab) to make it so." ..
+    (item.pending and "  No-Stick looks inside this one first: a minute or two." or ""))
 LUA
 
 @Script UnhookMenu
@@ -2379,12 +2433,9 @@ if not NS_OS then
         if Vml("Shell", "test -f '" .. side .. ".off' && echo yes") == "yes" then
             Vml("Shell", "mv -f '" .. side .. ".off' '" .. side .. "'")
         else
-            if Vml("ConfirmDialog", "Add " .. pt.title .. " to the No-Stick menu?\n\nIt is started through its own boot manager, exactly as this PC's firmware starts it; its own entry in the firmware is not touched.\n\nOne thing to know: if this Windows uses BitLocker, starting it from another menu can make it ask for its recovery key.", "Add " .. pt.title) ~= "true" then return end
+            if pt.bitlocker and Vml("ConfirmDialog", "Add " .. pt.title .. " to the No-Stick menu?\n\nIt is started through its own boot manager, exactly as this PC's firmware starts it; its own entry in the firmware is not touched.\n\nOne thing to know: if this Windows uses BitLocker, starting it from another menu can make it ask for its recovery key.", "Add " .. pt.title) ~= "true" then return end
             Vml("Shell", "mkdir -p '" .. NS_SYSDIR .. "' && cat > '" .. side .. "' << 'NSENTRY'\n" ..
-                "menuentry \"" .. pt.title .. "\" --id \"" .. id .. "\" {\n" ..
-                "    insmod part_gpt\n    insmod fat\n    insmod chain\n" ..
-                "    search --no-floppy --fs-uuid --set=root " .. NS_ESPUUID .. "\n" ..
-                "    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\nNSENTRY")
+                "menuentry \"" .. pt.title:gsub('"', "") .. "\" --id \"" .. id .. "\" {\n" .. pt.entry .. "}\nNSENTRY")
         end
     elseif NS_DEFAULT ~= id then
         NS_DEFAULT = id; ns_save_conf()
@@ -2393,7 +2444,8 @@ if not NS_OS then
         Vml("Shell", "mv -f '" .. side .. "' '" .. side .. ".off'")
     end
     ns_parts_draw()
-    return ns_menu_changed()
+    ns_menu_changed()
+    return Vml("SetStatusText", "Changed.  Press Install boot menu (Boot menu tab) to make it so.")
 end
 NS_HIDE = NS_HIDE or {}
 if NS_HIDE[id] then
