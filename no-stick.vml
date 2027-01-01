@@ -1090,6 +1090,20 @@ do
         end
     end
     if not NS_OS then NS_MENU = ns_desktop_menu() end
+    -- The draft shows the menu as it will be. Something taken off the menu is put back with its marker on the
+    -- Library or Partitions tab, so it is not listed here. Actions have no marker anywhere else, so a hidden
+    -- action stays listed (marked hidden) and can be shown again from here.
+    do
+        local keep = {}
+        for _, m in ipairs(NS_MENU) do
+            if not m.hidden or tostring(m.id):match("^act:") then keep[#keep + 1] = m end
+        end
+        NS_MENU = keep
+        if NS_MSEL and (not NS_MENU[NS_MSEL] or NS_MENU[NS_MSEL].id ~= NS_MSELID) then
+            NS_MSEL = nil
+            for i, m in ipairs(NS_MENU) do if m.id == NS_MSELID then NS_MSEL = i end end
+        end
+    end
     if NS_MSELID then
         NS_MSEL = nil
         for i, m in ipairs(NS_MENU) do if m.id == NS_MSELID and m.id ~= "" then NS_MSEL = i end end
