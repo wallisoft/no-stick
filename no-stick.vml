@@ -1208,10 +1208,11 @@ for i = 1, #(LIBRARY or {}) do
     Vml("SetProperty", "row" .. (i - 1), "Background", (i - 1 == NS_SEL) and "#BFDBFE" or ((i % 2 == 0) and "#EFF6FF" or "#FFFFFF"))
 end
 if NS_OS then
-    for _, b in ipairs({"btnDownload", "btnAddIso", "btnNewVhd", "btnTryLive", "btnInstallVhd", "btnInstallPart",
+    for _, b in ipairs({"btnNewVhd", "btnTryLive", "btnInstallVhd", "btnInstallPart",
                         "btnBackup", "btnRestore", "btnDelete"}) do
         Vml("SetProperty", b, "IsEnabled", "false")
     end
+    -- downloading works here (into the NoStick folder of the drive this image runs from); Add an ISO explains itself
     -- a Linux ISO can be installed into a file on the drive it sits on: the building is done here
     Vml("SetProperty", "btnInstallVhd", "IsEnabled", (item and item.oskind == "iso" and not tostring(item.id):match("nostick%-os")) and "true" or "false")
     local can = (item and item.prepared) and "true" or "false"     -- anything that is ready can be started, whatever kind it is
@@ -1239,13 +1240,34 @@ LUA
 @Script Download
 Interpreter=lua
 <<LUA
-if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
 -- the pretty front door: browse the catalogue; it hands back a url + filename to fetch
 Vml("SetSetting", "nostick_dl_url", "")
 Vml("FormOpenModal", "download.vml")
 local url = Vml("GetSetting", "nostick_dl_url")
 local name = Vml("GetSetting", "nostick_dl_name")
 if url == "" then return end
+if NS_OS then
+    -- In the No-Stick OS the library is the NoStick folder on the drive this image is running from: open that
+    -- drive for writing for the length of the download, and close it again whatever happens.
+    local function run(cmd) return (Vml("Shell", cmd):gsub("%s+$", "")) end
+    local dev = run("basename \"$(findmnt -rno SOURCE /run/nsiso 2>/dev/null | head -1)\" 2>/dev/null")
+    if dev == "" then return Vml("InfoDialog", "The drive this No-Stick OS is running from was not found, so there is nowhere to keep a download.", "Download a distro") end
+    local host = run("nostick-lib host rw '" .. dev .. "' 2>&1")
+    if host:sub(1, 1) ~= "/" then return Vml("InfoDialog", host ~= "" and host or "The drive could not be opened.", "Download a distro") end
+    local free = tonumber(run("df -BG --output=avail '" .. host .. "' | tail -1 | tr -dc 0-9")) or 0
+    if free < 8 then run("nostick-lib host done"); return Vml("InfoDialog", "That drive has only " .. free .. " GB free. A distro needs up to 7 GB.", "Download a distro") end
+    Vml("SetProperty", "JobBar", "IsVisible", "true")
+    Vml("SetProperty", "jobTitle", "Text", "Downloading " .. name)
+    Vml("SetProperty", "joblog", "Items", "")
+    Vml("SetSetting", "ns_dl_part", host .. "/NoStick/" .. name .. ".part")
+    local cmd = "cd '" .. host .. "/NoStick' || exit 1\n" ..
+        "echo 'Fetching " .. name .. " to the NoStick folder on /dev/" .. dev .. "...'\n" ..
+        "curl -fL --progress-bar -o '" .. name .. ".part' '" .. url .. "' 2>&1 | stdbuf -oL tr '\\r' '\\n' | grep -v '^$'\n" ..
+        "[ \"${PIPESTATUS[0]}\" = 0 ] || exit 1\n" ..
+        "mv -f '" .. name .. ".part' '" .. name .. "' && sync && echo 'Downloaded.'\n"
+    CURRENT_JOB = Vml("RunProcess", cmd, "joblog", "OsDownloadDone", "bash")
+    return
+end
 Vml("SetProperty", "JobBar", "IsVisible", "true")
 Vml("SetProperty", "jobTitle", "Text", "Downloading " .. name)
 Vml("SetProperty", "joblog", "Items", "")
@@ -1257,6 +1279,20 @@ local cmd = "mkdir -p '" .. NS_ISOS .. "'\n" ..
     "mv '" .. name .. ".part' '" .. name .. "'\n" ..
     "echo 'Downloaded.'\n"
 CURRENT_JOB = Vml("RunProcess", cmd, "joblog", "DownloadDone", "bash")
+LUA
+
+@Script OsDownloadDone
+Interpreter=lua
+<<LUA
+local ok = Vml("GetSetting", "exit_code") == "0"
+local part = Vml("GetSetting", "ns_dl_part")
+if not ok and part ~= "" then Vml("Shell", "rm -f '" .. part .. "'") end      -- a half download is no use to anyone
+Vml("SetSetting", "ns_dl_part", "")
+Vml("Shell", "nostick-lib host done")
+Vml("SetProperty", "JobBar", "IsVisible", "false")
+if ok then Vml("SetStatusText", "Downloaded. It is in the Library; tick it to put it on the menu.")
+else Vml("ErrorDialog", "The download failed or was cancelled. See the log. (Is this PC on the network? Wi-Fi is under the gear.)", "Download a distro") end
+Vml("RunScript", "Load")
 LUA
 
 @Script DownloadDone
@@ -1274,7 +1310,7 @@ LUA
 @Script AddIso
 Interpreter=lua
 <<LUA
-if NS_OS then return Vml("InfoDialog", "This isn't available inside the No-Stick OS yet.", "No-Stick") end
+if NS_OS then return Vml("InfoDialog", "No-Stick admin already lists every ISO it finds on this PC's drives, wherever it is kept.\n\nCopy an ISO onto any drive (or download one here) and it appears in the Library.", "Add an ISO") end
 -- The library always owns its ISOs, so tidying up Downloads can never remove one.
 -- Same partition: a hard link (instant, no extra space, survives the original being deleted).
 -- Different partition: a real copy.

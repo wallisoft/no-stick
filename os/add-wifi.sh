@@ -8,7 +8,7 @@ sudo mount -t devpts devpts $R/dev/pts 2>/dev/null || true
 trap 'sudo umount $R/dev/pts 2>/dev/null; for d in sys proc dev; do sudo umount $R/$d 2>/dev/null; done' EXIT
 sudo cp /etc/resolv.conf $R/etc/resolv.conf
 sudo chroot $R env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-  iwd iw wireless-regdb firmware-iwlwifi firmware-mediatek firmware-atheros firmware-brcm80211 2>&1 | grep -E '^E:|upgraded,' | tail -3
+  curl ca-certificates iwd iw wireless-regdb firmware-iwlwifi firmware-mediatek firmware-atheros firmware-brcm80211 2>&1 | grep -E '^E:|upgraded,' | tail -3
 sudo chroot $R apt-get clean
 sudo mkdir -p $R/etc/iwd
 sudo tee $R/etc/iwd/main.conf >/dev/null <<'S'
