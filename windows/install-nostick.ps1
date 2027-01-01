@@ -225,7 +225,7 @@ function Do-Os {
         if ($free -lt 1.5GB) { Refuse "Less than 1.5 GB free on $env:SystemDrive." }
         Say "Downloading the No-Stick OS image (about 700 MB) from $url"
         if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-            & curl.exe -L --fail --silent --show-error -o $part $url
+            & curl.exe -L --fail --progress-bar -o $part $url
             if ($LASTEXITCODE -ne 0) { Remove-Item $part -Force -ErrorAction SilentlyContinue; Refuse "The download failed (curl ended with $LASTEXITCODE)." }
         } else { $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest $url -OutFile $part -UseBasicParsing }
         $got = (Get-FileHash $part -Algorithm SHA256).Hash.ToLower()

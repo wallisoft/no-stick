@@ -15,7 +15,7 @@ def released(name):
         with urllib.request.urlopen(req, timeout=15) as r: return REL + name if r.status == 200 else ''
     except Exception: return ''
 RELEASED = {'store': '',                               # the Microsoft Store listing, when there is one
-            'win': released('no-stick-windows.zip'),   # the Windows installer (preview)
+            'win': released('No-Stick-Setup.exe'),   # the Windows setup program (preview)
             'iso': released('nostick-os.iso')}         # the No-Stick OS image (preview)
 INSTALL = 'curl -fsSL https://github.com/wallisoft/no-stick/releases/latest/download/install.sh | bash'
 HELP = [('linux', 'Getting started on Linux', 'Install No-Stick on Ubuntu, Mint or Debian, add a distro, install it to a virtual disk and boot it on real hardware.'),
@@ -79,7 +79,7 @@ def store_btn(cls):
     if RELEASED['store']: return f'<a class="{cls}" href="{RELEASED["store"]}">Get it from the Microsoft Store</a>'
     return f'''<a class="{cls}" href="#" onclick="return soon('No-Stick for Windows 11 is not in the Microsoft Store yet. It works on our test PC and the installer is being finished. The Help pages say what it does today.')">Microsoft Store</a>'''
 def win_btn(cls):
-    if RELEASED['win']: return f'<a class="{cls}" href="{RELEASED["win"]}">Download the installer (preview)</a>'
+    if RELEASED['win']: return f'<a class="{cls}" href="{RELEASED["win"]}">Download No-Stick Setup (preview)</a>'
     return f'''<a class="{cls}" href="#" onclick="return soon('The Windows 11 installer will be published with the next release. It has been tested on one PC so far.')">Installer (preview)</a>'''
 def iso_btn(cls):
     if RELEASED['iso']: return f'<a class="{cls}" href="{RELEASED["iso"]}">Download the No-Stick OS image</a>'

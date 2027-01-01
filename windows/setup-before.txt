@@ -1,0 +1,8 @@
+No-Stick adds its own boot menu to this PC, safely.
+
+- Windows' own boot entry is never removed or edited.
+- The menu is tried ONCE at the next restart. Choose "Windows 11" in it. Only when Windows has come back up from the menu is No-Stick made the first thing this PC shows.
+- If the menu never appears, the PC starts exactly as it does now.
+- Every change is written to C:\NoStick\CHANGES.log with how to undo it. Uninstalling No-Stick takes the menu out again.
+
+Setup will stop, changing nothing, if this PC has Secure Boot or BitLocker switched on. The help pages at no-stick.uk explain why and what to do.
