@@ -2303,6 +2303,7 @@ do_menu() {
     fi
     FIRST=yes
     if [ -f "$CONF" ] && [ "$(sed -n 's/^first=//p' "$CONF" | head -1)" = no ]; then FIRST=no; fi
+    if [ "$FIRST" = yes ] && [ "$DEF" = sys-this ]; then DEF=main-menu; fi
     # the timer only runs when there is a default to boot; otherwise the menu waits
     if [ -z "$DEF" ] || [ -z "$TMO" ] || [ "$TMO" -le 0 ]; then TMO=-1; fi
     # Shown first, the menu must never leave the PC waiting for ever at start-up: with no choice made it waits
@@ -2314,6 +2315,9 @@ do_menu() {
     LIST=$(mktemp)
     for s in "$DIR"/systems/*.grub; do      # installed systems added from the Partitions tab (Windows on its own partition)
         [ -f "$s" ] || continue
+        # Shown first, the menu already has "this system and the main boot menu" as its first line. The separate
+        # entry for this system starts its boot loader afresh, which would open No-Stick's menu again: a loop.
+        if [ "$FIRST" = yes ] && [ "$(basename "$s")" = this.grub ]; then continue; fi
         id=$(sed -n 's/^menuentry ".*" --id "\([^"]*\)".*/\1/p' "$s" | head -1)
         echo "${id:-$(basename "$s")}|file|$s" >> "$LIST"
     done
@@ -2420,7 +2424,7 @@ do_menu() {
     # as the file is read. Nothing else in the main menu is changed (its default and timeout stay as they were),
     # and "Back to main menu" or Esc shows it. Taken out again when the box is unticked.
     FIRSTF=/etc/grub.d/06_nostick_first
-    if [ "$FIRST" = yes ] && [ -e /etc/grub.d/40_nostick ]; then
+    if [ "$FIRST" = yes ] && grep -qs 'no-stick/grub.cfg' /boot/grub/grub.cfg; then     # (the entry may predate this app)
         BM=$(findmnt -no TARGET -T /boot/no-stick)
         BU=$(findmnt -no UUID -T /boot/no-stick)
         CP=/boot/no-stick/grub.cfg
