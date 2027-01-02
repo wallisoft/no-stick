@@ -1078,6 +1078,7 @@ do
             or (on and "On the boot menu. Click to make it the default." or "Can be started, but is not on the boot menu. Click to add it."))
     end
     function ns_part_marks()       -- every marker that can change (a new default changes two of them)
+        if NS_PARTS_STALE then return end      -- not drawn yet: it will be drawn right when the tab is opened
         for i, pt in ipairs(NS_PARTS) do if pt.mid and pt.mid ~= "" then ns_part_mark(i) end end
     end
     function ns_parts_draw()
@@ -1116,7 +1117,8 @@ do
             Vml("SetProperty", tx, "Text", string.format(fmt, pt.name, pt.size, (pt.used ~= "" and pt.used or "-"), (pt.free ~= "" and pt.free or "-"), pt.fs:sub(1, 9), pt.label:sub(1, 18), pt.what))
         end
     end
-    ns_parts_draw()
+    -- likewise drawn when the Partitions tab is opened
+    if NS_TAB == 1 then NS_PARTS_STALE = false; ns_parts_draw() else NS_PARTS_STALE = true end
     local can = (NS_PSEL and NS_PARTS[NS_PSEL]) and "true" or "false"
     for _, b in ipairs({"btnPInfo", "btnPCheck", "btnPShrink", "btnPHealth", "btnPRepair", "btnPRescue", "btnPPass", "btnPGrub"}) do Vml("SetProperty", b, "IsEnabled", can) end
 end
@@ -1291,7 +1293,17 @@ function ns_menu_changed()
     Vml("SetProperty", "MInstallEdge", "BorderBrush", "#F59E0B")
     Vml("SetProperty", "LInstallEdge", "BorderBrush", "#F59E0B")
 end
-ns_menu_build()
+-- The Boot menu tab is drawn when it is opened: drawing it takes a couple of seconds, which made the app slow
+-- to start (the desktop called it "not responding"). Until then only the Install buttons' colour is needed.
+if NS_TAB == 2 then ns_menu_build()
+else
+    NS_MENU_STALE = true
+    NS_HOOKED = NS_OS or Vml("Shell", "test -e /etc/grub.d/40_nostick && echo yes"):match("yes") ~= nil
+    if NS_OS then NS_DIRTY = Vml("Shell", "nostick-lib changed 2>/dev/null"):match("yes") ~= nil
+    else NS_DIRTY = (not NS_HOOKED) or Vml("Shell", "test -e '" .. NS_DIR .. "/.menu-changed' && echo yes"):match("yes") ~= nil end
+    Vml("SetProperty", "MInstallEdge", "BorderBrush", NS_DIRTY and "#F59E0B" or "#16A34A")
+    Vml("SetProperty", "LInstallEdge", "BorderBrush", NS_DIRTY and "#F59E0B" or "#16A34A")
+end
 if not NS_SEL or NS_SEL >= #LIBRARY then NS_SEL = -1 end
 Vml("SetStatusText", #LIBRARY .. " item(s)     orange = in the boot menu     green = the default     right-click a row for more")
 Vml("RunScript", "Selected")
@@ -2796,6 +2808,7 @@ Interpreter=lua
 local tab = tonumber(Vml("GetProperty", "libTabs", "SelectedIndex")) or 0
 NS_TAB = tab
 if tab == 2 and NS_MENU_STALE and ns_menu_build then NS_MENU_STALE = false; ns_menu_build() end
+if tab == 1 and NS_PARTS_STALE and ns_parts_draw then NS_PARTS_STALE = false; ns_parts_draw() end
 Vml("SetProperty", "LibLabel", "Text", (tab == 1) and "System partitions" or ((tab == 2) and "No-Stick boot menu" or "Your library"))
 Vml("SetProperty", "Buttons", "IsVisible", tab == 0 and "true" or "false")
 Vml("SetProperty", "btnDelete", "IsVisible", tab == 0 and "true" or "false")
