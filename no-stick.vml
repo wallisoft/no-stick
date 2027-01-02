@@ -227,8 +227,8 @@ Width=20
 Height=20
 CornerRadius=5
 BorderThickness=2
-BorderBrush=#F59E0B
-Background=#16A34A
+BorderBrush=#2563EB
+Background=#2563EB
 OnPointerPressed=FirstClick
 
 @TextBlock MFirstLabel
@@ -390,8 +390,8 @@ Width=20
 Height=20
 CornerRadius=5
 BorderThickness=2
-BorderBrush=#F59E0B
-Background=#16A34A
+BorderBrush=#2563EB
+Background=#2563EB
 OnPointerPressed=FirstClick
 
 @TextBlock LFirstLabel
@@ -640,10 +640,10 @@ NS_TIMEOUT = tonumber(run("sed -n 's/^timeout=//p' '" .. NS_DIR .. "/menu.conf' 
 -- "Show No-Stick menu first": this PC opens No-Stick's menu when it starts, with the main boot menu one line away.
 -- On unless it has been switched off.
 NS_FIRST = run("sed -n 's/^first=//p' '" .. NS_DIR .. "/menu.conf' 2>/dev/null | head -1") ~= "no"
-function ns_first_paint()          -- orange outline = off, solid green = on
+function ns_first_paint()          -- orange outline = off, solid blue = on (green and orange mean menu states elsewhere)
     for _, c in ipairs({"MFirst", "LFirst"}) do
-        Vml("SetProperty", c, "Background", NS_FIRST and "#16A34A" or "#FFFFFF")
-        Vml("SetProperty", c, "BorderBrush", NS_FIRST and "#16A34A" or "#F59E0B")
+        Vml("SetProperty", c, "Background", NS_FIRST and "#2563EB" or "#FFFFFF")
+        Vml("SetProperty", c, "BorderBrush", NS_FIRST and "#2563EB" or "#F59E0B")
     end
 end
 
