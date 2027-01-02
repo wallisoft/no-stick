@@ -1616,10 +1616,11 @@ Vml("SetSetting", "ns_install_vhd", target)
 local accel = Vml("Shell", "test -e /dev/kvm && echo '-enable-kvm' || echo ''")
 local cmd = "echo 'Starting the installer in a VM. Install to the disk it shows (that is your VHD),'\n" ..
     "echo 'then shut down or close the window when the install finishes.'\n" ..
-    "qemu-system-x86_64 " .. accel .. " -m 4096 -smp 2 " ..
+    -- through the desktop's X layer with a tablet pointer: on Wayland QEMU's own window loses clicks and the keyboard
+    "GDK_BACKEND=x11 qemu-system-x86_64 " .. accel .. " -m 4096 -smp 4 -name 'Installing " .. target .. " (No-Stick)' " ..
     "-drive file='" .. iso.file .. "',media=cdrom " ..
     "-drive file='" .. vhdfile .. "',format=raw,if=virtio " ..
-    "-boot d -vga virtio 2>&1\n" ..
+    "-boot d -usb -device usb-tablet -vga virtio -display gtk -nic user 2>&1\n" ..
     "echo 'Installer VM closed.'\n"
 CURRENT_JOB = Vml("RunProcess", cmd, "joblog", "GuidedInstallDone", "bash")
 LUA
