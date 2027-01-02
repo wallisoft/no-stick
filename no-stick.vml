@@ -1261,7 +1261,7 @@ do
         Vml("SetProperty", row, "Background", sel and "#F5A623" or "#0D1320")
         Vml("SetProperty", row, "Height", "38")
         Vml("SetEvent", row, "OnPointerPressed", "MenuRowPressed")
-        local label = m.title .. (m.hidden and "      (hidden)" or "") .. (m.isdefault and "      (starts by default)" or "")
+        local label = m.title .. (m.hidden and "      (removed)" or "") .. (m.isdefault and "      (starts by default)" or "")
         local colour = sel and "#0D1320" or (m.hidden and "#5F7084" or ((m.flags:find("submenu") or m.id == "") and "#9FB0C3" or "#C8D3DF"))
         text(tx, row, label, 17, colour, nil, nil)
     end
@@ -1311,7 +1311,7 @@ do
     end
     function ns_menu_row(i)            -- one row again, words and all (after two lines change places)
         local m = NS_MENU[i]; if not m then return end
-        Vml("SetProperty", "mtx" .. i, "Text", m.title .. (m.hidden and "      (hidden)" or "") .. (m.isdefault and "      (starts by default)" or ""))
+        Vml("SetProperty", "mtx" .. i, "Text", m.title .. (m.hidden and "      (removed)" or "") .. (m.isdefault and "      (starts by default)" or ""))
         Vml("SetProperty", "mrow" .. i, "Margin", (m.level > 0) and "100,2,60,2" or "60,2,60,2")
         ns_menu_paint(i)
     end
