@@ -701,6 +701,35 @@ function ns_conf_set(prefix, lines, exact)
     for _, l in ipairs(out) do f:write(l, "\n") end
     f:close()
 end
+-- Windows in a window (QEMU). Windows 11 wants a UEFI PC with Secure Boot and a TPM, and has no drivers for QEMU's
+-- fast "virtio" parts, so it gets: UEFI firmware with Secure Boot, a software TPM (swtpm), an NVMe disk and an
+-- ordinary network card. The firmware's settings and the TPM's memory are kept beside the disk, in NAME.win/.
+function ns_is_win_iso(file)
+    local b = (tostring(file):match("([^/]+)$") or ""):lower()
+    return b:find("win", 1, true) ~= nil or b:find("cliententerprise", 1, true) ~= nil or b:find("x64fre", 1, true) ~= nil
+end
+function ns_win_missing()          -- what this PC lacks for it, in words ("" = nothing)
+    local out = {}
+    if Vml("Shell", "command -v swtpm >/dev/null 2>&1 && echo ok"):match("ok") == nil then out[#out + 1] = "swtpm (a software TPM)" end
+    if Vml("Shell", "test -f /usr/share/OVMF/OVMF_CODE_4M.ms.fd -a -f /usr/share/OVMF/OVMF_VARS_4M.ms.fd && echo ok"):match("ok") == nil then out[#out + 1] = "ovmf (UEFI firmware for QEMU)" end
+    if Vml("Shell", "test -w /dev/kvm && echo ok"):match("ok") == nil then out[#out + 1] = "hardware virtualisation (KVM)" end
+    return table.concat(out, ", ")
+end
+function ns_win_vm(name, img, iso, ram, cpus)      -- the commands (bash) that run it; iso = the installer's, or nil
+    local d = NS_VHDS .. "/" .. name .. ".win"
+    return "D='" .. d .. "'; mkdir -p \"$D/tpm\"\n" ..
+        "[ -f \"$D/vars.fd\" ] || cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd \"$D/vars.fd\"\n" ..
+        "rm -f \"$D/tpm/sock\"\n" ..
+        "swtpm socket --tpm2 --tpmstate dir=\"$D/tpm\" --ctrl type=unixio,path=\"$D/tpm/sock\" --terminate --daemon\n" ..
+        "GDK_BACKEND=x11 qemu-system-x86_64 -enable-kvm -cpu host -machine q35,smm=on -m " .. ram .. " -smp " .. cpus ..
+        " -name '" .. name:gsub("'", "") .. " (No-Stick)' -global driver=cfi.pflash01,property=secure,value=on" ..
+        " -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.ms.fd -drive if=pflash,format=raw,file=\"$D/vars.fd\"" ..
+        " -chardev socket,id=chrtpm,path=\"$D/tpm/sock\" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0" ..
+        " -drive file='" .. img .. "',format=raw,if=none,id=d0 -device nvme,drive=d0,serial=NOSTICK1" ..
+        (iso and (" -drive file='" .. iso .. "',media=cdrom,readonly=on") or "") ..
+        " -nic user,model=e1000e -usb -device usb-tablet -vga std -display gtk 2>&1\n"
+end
+
 -- One default at a time, and the one before it is remembered: taking the default away hands it back to the
 -- previous one (if that is still on the menu), instead of leaving the menu with none.
 function ns_on_menu(id)
@@ -1448,6 +1477,14 @@ local mem = tonumber(run("awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo
 if mem < 2500 then return Vml("InfoDialog", "A system in a window needs about 2 GB of free memory, and this PC has " .. mem .. " MB free right now.", title) end
 local ram = math.min(4096, mem - 1500)
 local cpus = math.max(1, math.min(4, math.floor((tonumber(run("nproc")) or 2) / 2)))
+if run("test -d '" .. NS_VHDS .. "/" .. item.name .. ".win' && echo yes") == "yes" then      -- a Windows disk
+    local lack = ns_win_missing()
+    if lack ~= "" then return Vml("InfoDialog", "Windows in a window needs: " .. lack .. ".", title) end
+    if mem < 5500 then return Vml("InfoDialog", "Windows in a window needs about 5 GB of free memory, and this PC has " .. mem .. " MB free right now.", title) end
+    run("cat > /tmp/no-stick-win.sh << 'NSWIN'\n" .. ns_win_vm(item.name, f, nil, math.min(8192, mem - 1500), cpus) .. "NSWIN")
+    Vml("Shell", "(setsid nohup bash /tmp/no-stick-win.sh </dev/null >/tmp/no-stick-window.log 2>&1 &)")
+    return Vml("SetStatusText", item.name .. " is starting in a window. Shut Windows down from its Start menu when you have finished.")
+end
 local accel = run("test -w /dev/kvm && echo '-enable-kvm -cpu host'")
 -- a disk installed the old (BIOS) way has boot code at its very start; one with none is started the UEFI way
 local fw = ""
@@ -1773,17 +1810,45 @@ for _, it in ipairs(LIBRARY) do
         end
     end
 end
+local win = ns_is_win_iso(iso.file)
+if win then
+    local lack = ns_win_missing()
+    if lack ~= "" then return Vml("InfoDialog", "Installing Windows into a VHD needs: " .. lack .. ".\n\nOn Ubuntu or Debian:  sudo apt install swtpm ovmf", "Install to a VHD") end
+    local mem = tonumber((Vml("Shell", "awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo"):gsub("%s+$", ""))) or 0
+    if mem < 5500 then return Vml("InfoDialog", "Windows Setup needs about 5 GB of free memory, and this PC has " .. mem .. " MB free right now.", "Install to a VHD") end
+    NS_WIN_RAM = math.min(8192, mem - 1500)
+    if Vml("ConfirmDialog", "This looks like a Windows installer.\n\nWindows will be installed into '" .. target .. "' and run in a window on this PC. " ..
+           "It cannot be restarted into from the boot menu here: for that, Windows has to live on a Windows (NTFS) drive.\n\n" ..
+           "When the window opens it says \"Press any key to boot from CD or DVD\" for a few seconds: click in the window and press a key.\n\nCarry on?", "Install Windows") ~= "true" then return end
+end
 -- make it if it doesn't exist (sparse)
 if Vml("Shell", "test -f '" .. vhdfile .. "' && echo yes") ~= "yes" then
-    local gb = Vml("PromptDialog", "New VHD", "'" .. target .. "' doesn't exist yet. Size in GB:", "30")
+    local gb = Vml("PromptDialog", "New VHD", "'" .. target .. "' doesn't exist yet. Size in GB" .. (win and " (Windows 11 needs 64 or more):" or ":"), win and "64" or "30")
     gb = tonumber(gb)
     if not gb then return end
+    if win and gb < 64 then return Vml("InfoDialog", "Windows 11 will not install on a disk smaller than 64 GB.", "Install to a VHD") end
     Vml("Shell", "mkdir -p '" .. NS_VHDS .. "' && truncate -s " .. gb .. "G '" .. vhdfile .. "'")
 end
 Vml("SetProperty", "JobBar", "IsVisible", "true")
 Vml("SetProperty", "jobTitle", "Text", "Guided install: " .. iso.name .. " -> " .. target .. "  (installer opens in a window)")
 Vml("SetProperty", "joblog", "Items", "")
 Vml("SetSetting", "ns_install_vhd", target)
+Vml("SetSetting", "ns_install_win", win and "1" or "")
+if win then
+    if tonumber((Vml("Shell", "stat -c %s '" .. vhdfile .. "'"):gsub("%s+$", ""))) < 64 * 1024 * 1024 * 1024 then
+        Vml("SetProperty", "JobBar", "IsVisible", "false")
+        return Vml("InfoDialog", "'" .. target .. "' is smaller than 64 GB, and Windows 11 will not install on it. Choose a new name to make a bigger one.", "Install to a VHD")
+    end
+    local cpus = math.max(2, math.min(4, math.floor((tonumber((Vml("Shell", "nproc"):gsub("%s+$", ""))) or 4) / 2)))
+    local wcmd = "echo 'Starting Windows Setup in a window.'\n" ..
+        "echo 'FIRST: click in the window and press a key when it says: Press any key to boot from CD or DVD.'\n" ..
+        "echo 'Install to the one drive it shows. Setup restarts itself a few times: leave it alone when the CD message comes back.'\n" ..
+        "echo 'When Windows is set up, shut it down from its Start menu.'\n" ..
+        ns_win_vm(target, vhdfile, iso.file, NS_WIN_RAM or 6144, cpus) ..
+        "echo 'The window has closed.'\n"
+    CURRENT_JOB = Vml("RunProcess", wcmd, "joblog", "GuidedInstallDone", "bash")
+    return
+end
 -- boot the ISO in a VM with the VHD as its only disk; KVM if available
 local accel = Vml("Shell", "test -e /dev/kvm && echo '-enable-kvm' || echo ''")
 local cmd = "echo 'Starting the installer in a VM. Install to the disk it shows (that is your VHD),'\n" ..
@@ -1802,6 +1867,12 @@ Interpreter=lua
 <<LUA
 -- the installer VM has closed: prepare the VHD for real hardware and add it to the boot menu
 local target = Vml("GetSetting", "ns_install_vhd")
+if Vml("GetSetting", "ns_install_win") == "1" then        -- Windows: nothing to prepare, it runs in a window
+    Vml("SetSetting", "ns_install_win", "")
+    Vml("SetProperty", "JobBar", "IsVisible", "false")
+    Vml("InfoDialog", "The Windows window has closed.\n\nSelect '" .. target .. "' in the Library and press Open in a window to use it.", "Install to a VHD")
+    return Vml("RunScript", "Load")
+end
 if Vml("GetSetting", "exit_code") == "0" then
     ns_job{title = "Preparing " .. target, name = target, file = NS_VHDS .. "/" .. target .. ".img",
            id = "nostick-" .. target, mode = "prepare"}
