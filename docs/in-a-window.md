@@ -4,8 +4,8 @@ Every Linux system in your library can be used two ways: **restart into it**, fo
 or **open it in a window** on the desktop you are already using. It is the same disk file either way, so what you
 do in the window is there when you restart into it.
 
-Windows can be installed and run in a window too. On a Linux PC that is the only way it runs: see
-[Windows](#windows-in-a-window) below.
+Windows can be installed and run in a window too. On a Linux PC that is the only way it runs: see "Windows in a
+window", below.
 
 This is on an installed Linux desktop, in the Library: select a VHD and press **Open in a window**.
 
