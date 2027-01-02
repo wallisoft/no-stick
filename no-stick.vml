@@ -1163,7 +1163,23 @@ do
             Vml("SetProperty", "mfw" .. i, "Padding", "12,6,12,6")
             Vml("SetProperty", "mfw" .. i, "Background", "#141C2B")
             Vml("SetProperty", "mfw" .. i, "Height", "34")
-            text("mfwt" .. i, "mfw" .. i, i .. "    " .. nm .. ((not NS_OS and nm == "No-Stick") and "      (opens the menu below)" or ""), 15, (not NS_OS and nm == "No-Stick") and "#FFFFFF" or "#9FB0C3", nil, nil)
+            -- Windows Boot Manager can be put on No-Stick's menu from here: click steps it on -> default -> off,
+            -- the same entry the Windows partition's marker makes (so the two always agree)
+            local wbm = (not NS_OS) and nm:lower():find("windows boot manager", 1, true) ~= nil
+            local note = ""
+            if wbm then
+                local on = run("test -f '" .. NS_DIR .. "/systems/windows.grub' && echo yes") == "yes"
+                local def = on and NS_DEFAULT == "sys-windows"
+                note = def and "      No-Stick's default  (click to take it off No-Stick's menu)"
+                    or (on and "      on No-Stick's menu  (click to make it the default)" or "      click to add it to No-Stick's menu")
+                Vml("SetProperty", "mfw" .. i, "BorderThickness", "2")
+                Vml("SetProperty", "mfw" .. i, "BorderBrush", def and "#16A34A" or "#F59E0B")
+                if on and not def then Vml("SetProperty", "mfw" .. i, "Background", "#3B2A0A") end
+                if def then Vml("SetProperty", "mfw" .. i, "Background", "#0F3320") end
+                Vml("SetProperty", "mfw" .. i, "OnPointerPressed", "MainWbmClick")
+            end
+            text("mfwt" .. i, "mfw" .. i, i .. "    " .. nm .. ((not NS_OS and nm == "No-Stick") and "      (opens the menu below)" or note), 15, (not NS_OS and nm == "No-Stick") and "#FFFFFF" or "#9FB0C3", nil, nil)
+            if wbm then Vml("SetProperty", "mfwt" .. i, "OnPointerPressed", "MainWbmClick") end
         end
     end
     local hookedNow = NS_OS or run("test -e /etc/grub.d/40_nostick && echo yes") == "yes"
@@ -1326,6 +1342,42 @@ Vml("SetProperty", "btnRestore", "IsEnabled", isBak and "true" or "false")
 Vml("SetProperty", "btnDelete", "IsEnabled", item and "true" or "false")
 Vml("SetProperty", "btnRepair", "IsEnabled", (isVhd or isIso) and "true" or "false")
 if item then Vml("SetStatusText", item.kind .. ":  " .. item.file) end
+LUA
+
+@Script MainWbmClick
+Interpreter=lua
+<<LUA
+-- Boot menu tab, the "Windows Boot Manager" line of this PC's own menu: on No-Stick's menu -> its default -> off.
+-- Staged like every menu change (Install boot menu makes it so).
+local function run(cmd) return (Vml("Shell", cmd):gsub("%s+$", "")) end
+local side = NS_DIR .. "/systems/windows.grub"
+local id = "sys-windows"
+if run("test -f '" .. side .. "' && echo yes") ~= "yes" then
+    if run("test -f '" .. side .. ".off' && echo yes") == "yes" then
+        run("mv -f '" .. side .. ".off' '" .. side .. "'")
+    else
+        local esp = run("findmnt -no UUID /boot/efi 2>/dev/null")
+        if esp == "" then esp = run("lsblk -nro UUID,PARTTYPE 2>/dev/null | awk '$2==\"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\"{print $1; exit}'") end
+        if esp == "" then
+            return Vml("InfoDialog", "This PC's boot partition was not found, so Windows Boot Manager cannot be added from here.", "Windows Boot Manager")
+        end
+        if Vml("ConfirmDialog", "Add Windows to the No-Stick menu?\n\nIt is started through its own boot manager, exactly as this PC's firmware starts it. Nothing on the Windows drive is touched.", "Windows Boot Manager") ~= "true" then return end
+        run("mkdir -p '" .. NS_DIR .. "/systems' && cat > '" .. side .. "' << 'NSENTRY'\n" ..
+            "menuentry \"Windows\" --id \"" .. id .. "\" {\n    insmod part_gpt\n    insmod part_msdos\n    insmod fat\n    insmod chain\n" ..
+            "    search --no-floppy --fs-uuid --set=root " .. esp .. "\n    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\nNSENTRY")
+    end
+    Vml("SetStatusText", "Windows added to No-Stick's menu.  Press Install boot menu to make it so.")
+elseif NS_DEFAULT ~= id then
+    ns_default_set(id)
+    Vml("SetStatusText", "Windows starts by default from No-Stick's menu.  Press Install boot menu to make it so.")
+else
+    ns_default_drop()
+    run("mv -f '" .. side .. "' '" .. side .. ".off'")
+    Vml("SetStatusText", "Windows taken off No-Stick's menu.  Press Install boot menu to make it so.")
+end
+NS_PARTS_STALE = true
+ns_marks_all()
+ns_menu_changed()
 LUA
 
 @Script FirstClick
