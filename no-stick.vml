@@ -227,8 +227,8 @@ Width=20
 Height=20
 CornerRadius=5
 BorderThickness=2
-BorderBrush=#2563EB
-Background=#2563EB
+BorderBrush=#F59E0B
+Background=#F59E0B
 OnPointerPressed=FirstClick
 
 @TextBlock MFirstLabel
@@ -390,8 +390,8 @@ Width=20
 Height=20
 CornerRadius=5
 BorderThickness=2
-BorderBrush=#2563EB
-Background=#2563EB
+BorderBrush=#F59E0B
+Background=#F59E0B
 OnPointerPressed=FirstClick
 
 @TextBlock LFirstLabel
@@ -640,10 +640,10 @@ NS_TIMEOUT = tonumber(run("sed -n 's/^timeout=//p' '" .. NS_DIR .. "/menu.conf' 
 -- "Show No-Stick menu first": this PC opens No-Stick's menu when it starts, with the main boot menu one line away.
 -- On unless it has been switched off.
 NS_FIRST = run("sed -n 's/^first=//p' '" .. NS_DIR .. "/menu.conf' 2>/dev/null | head -1") ~= "no"
-function ns_first_paint()          -- orange outline = off, solid blue = on (green and orange mean menu states elsewhere)
+function ns_first_paint()          -- orange outline = off, solid orange = on
     for _, c in ipairs({"MFirst", "LFirst"}) do
-        Vml("SetProperty", c, "Background", NS_FIRST and "#2563EB" or "#FFFFFF")
-        Vml("SetProperty", c, "BorderBrush", NS_FIRST and "#2563EB" or "#F59E0B")
+        Vml("SetProperty", c, "Background", NS_FIRST and "#F59E0B" or "#FFFFFF")
+        Vml("SetProperty", c, "BorderBrush", "#F59E0B")
     end
 end
 
@@ -1441,7 +1441,10 @@ Interpreter=lua
 NS_FIRST = not NS_FIRST
 ns_conf_set("first=", {"first=" .. (NS_FIRST and "yes" or "no")})
 ns_first_paint()
-ns_menu_changed()
+Vml("Shell", "touch '" .. NS_DIR .. "/.menu-changed'")
+NS_DIRTY = true
+Vml("SetProperty", "MInstallEdge", "BorderBrush", "#F59E0B")
+Vml("SetProperty", "LInstallEdge", "BorderBrush", "#F59E0B")
 Vml("SetStatusText", (NS_FIRST and "This PC will open No-Stick's menu first." or "This PC will open its usual boot menu first, with No-Stick as one entry.") ..
     "  Press Install boot menu to make it so.")
 LUA
