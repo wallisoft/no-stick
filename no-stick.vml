@@ -175,7 +175,7 @@ OnClick=MenuBootNow
 
 @Button btnMHide
 Parent=MenuButtons
-Content=Hide or show
+Content=Remove
 FontSize=13
 OnClick=MenuHide
 
@@ -1319,6 +1319,9 @@ do
         local m = NS_MSEL and NS_MENU[NS_MSEL]
         local can = (m and not m.fixed) and "true" or "false"
         for _, b in ipairs({"btnMUp", "btnMDown", "btnMRename", "btnMHide", "btnMDefault"}) do Vml("SetProperty", b, "IsEnabled", can) end
+        -- a line taken off is put back from the Library or Partitions tab; an action has no marker there, so a removed
+        -- action stays listed and this button puts it back
+        Vml("SetProperty", "btnMHide", "Content", (m and m.hidden) and "Put back" or "Remove")
         Vml("SetProperty", "btnMBoot", "IsEnabled", (m and not m.hidden) and "true" or "false")
         Vml("SetProperty", "btnMTimeout", "Content", (NS_TIMEOUT and NS_TIMEOUT > 0) and ("Auto-boot: " .. NS_TIMEOUT .. "s") or "Auto-boot: off")
         Vml("SetProperty", "btnMRemove", "IsEnabled", (m and m.custom) and "true" or "false")
