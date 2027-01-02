@@ -215,6 +215,30 @@ Content=Install boot menu
 FontSize=13
 OnClick=MenuRepair
 
+@StackPanel MFirstRow
+Parent=MenuButtons
+Orientation=Horizontal
+Spacing=8
+Margin=3,2,0,2
+
+@Border MFirst
+Parent=MFirstRow
+Width=20
+Height=20
+CornerRadius=5
+BorderThickness=2
+BorderBrush=#F59E0B
+Background=#16A34A
+OnPointerPressed=FirstClick
+
+@TextBlock MFirstLabel
+Parent=MFirstRow
+Text=Show No-Stick menu first
+FontSize=12
+Foreground=#374151
+Margin=0,2,0,0
+OnPointerPressed=FirstClick
+
 @Button btnMRestore
 Parent=MenuButtons
 Content=Restore original boot
@@ -353,6 +377,30 @@ Parent=LInstallEdge
 Content=Install boot menu
 FontSize=13
 OnClick=MenuRepair
+
+@StackPanel LFirstRow
+Parent=Buttons
+Orientation=Horizontal
+Spacing=8
+Margin=3,2,0,2
+
+@Border LFirst
+Parent=LFirstRow
+Width=20
+Height=20
+CornerRadius=5
+BorderThickness=2
+BorderBrush=#F59E0B
+Background=#16A34A
+OnPointerPressed=FirstClick
+
+@TextBlock LFirstLabel
+Parent=LFirstRow
+Text=Show No-Stick menu first
+FontSize=12
+Foreground=#374151
+Margin=0,2,0,0
+OnPointerPressed=FirstClick
 
 @Button btnRepair
 Parent=Buttons
@@ -589,6 +637,15 @@ end
 -- boot-menu settings: which entry is the default, and the auto-boot timer (0 = wait for a choice)
 NS_DEFAULT = run("sed -n 's/^default=//p' '" .. NS_DIR .. "/menu.conf' 2>/dev/null | head -1")
 NS_TIMEOUT = tonumber(run("sed -n 's/^timeout=//p' '" .. NS_DIR .. "/menu.conf' 2>/dev/null | head -1")) or 0
+-- "Show No-Stick menu first": this PC opens No-Stick's menu when it starts, with the main boot menu one line away.
+-- On unless it has been switched off.
+NS_FIRST = run("sed -n 's/^first=//p' '" .. NS_DIR .. "/menu.conf' 2>/dev/null | head -1") ~= "no"
+function ns_first_paint()          -- orange outline = off, solid green = on
+    for _, c in ipairs({"MFirst", "LFirst"}) do
+        Vml("SetProperty", c, "Background", NS_FIRST and "#16A34A" or "#FFFFFF")
+        Vml("SetProperty", c, "BorderBrush", NS_FIRST and "#16A34A" or "#F59E0B")
+    end
+end
 
 -- Root steps: a terminal user with sudo already unlocked keeps using it; everyone else (anyone who
 -- started No-Stick from the app menu) gets the desktop's own password dialog via pkexec.
@@ -756,6 +813,9 @@ elseif run("test -d /boot/grub && (command -v update-grub || command -v grub-mkc
 end
 -- Inside the No-Stick OS there is no host system: the app manages the whole PC through nostick-lib instead.
 NS_OS = run("test -x /usr/local/bin/nostick-lib && grep -q 'nsiso=' /proc/cmdline && echo yes") == "yes"
+if NS_OS then       -- there No-Stick's menu is already the first thing the PC shows
+    Vml("SetProperty", "MFirstRow", "IsVisible", "false"); Vml("SetProperty", "LFirstRow", "IsVisible", "false")
+else ns_first_paint() end
 if NS_OS then blocked = nil end
 if NS_OS and not NS_APPKEPT then
     NS_APPKEPT = true
@@ -1249,6 +1309,18 @@ Vml("SetProperty", "btnRestore", "IsEnabled", isBak and "true" or "false")
 Vml("SetProperty", "btnDelete", "IsEnabled", item and "true" or "false")
 Vml("SetProperty", "btnRepair", "IsEnabled", (isVhd or isIso) and "true" or "false")
 if item then Vml("SetStatusText", item.kind .. ":  " .. item.file) end
+LUA
+
+@Script FirstClick
+Interpreter=lua
+<<LUA
+-- staged like every other menu change: it takes effect at Install boot menu
+NS_FIRST = not NS_FIRST
+ns_conf_set("first=", {"first=" .. (NS_FIRST and "yes" or "no")})
+ns_first_paint()
+ns_menu_changed()
+Vml("SetStatusText", (NS_FIRST and "This PC will open No-Stick's menu first." or "This PC will open its usual boot menu first, with No-Stick as one entry.") ..
+    "  Press Install boot menu to make it so.")
 LUA
 
 @Script OpenWindow
@@ -2191,8 +2263,9 @@ do_unhook() {
     fi
     mkdir -p /boot/no-stick
     if [ -e /etc/grub.d/40_nostick ]; then mv -f /etc/grub.d/40_nostick /boot/no-stick/40_nostick.removed; fi
+    if [ -e /etc/grub.d/06_nostick_first ]; then mv -f /etc/grub.d/06_nostick_first /boot/no-stick/06_nostick_first.removed; fi
     if regen_main_menu gone; then
-        rm -f /boot/no-stick/40_nostick.removed
+        rm -f /boot/no-stick/40_nostick.removed /boot/no-stick/06_nostick_first.removed
         # a pending "boot No-Stick at the next restart" would now point at nothing
         if command -v grub-editenv >/dev/null 2>&1; then
             grub-editenv /boot/grub/grubenv unset next_entry 2>/dev/null || true
@@ -2201,6 +2274,7 @@ do_unhook() {
         echo "Removed. Your disks and ISOs in ~/.no-stick are untouched."
     else
         if [ -e /boot/no-stick/40_nostick.removed ]; then mv -f /boot/no-stick/40_nostick.removed /etc/grub.d/40_nostick; fi
+        if [ -e /boot/no-stick/06_nostick_first.removed ]; then mv -f /boot/no-stick/06_nostick_first.removed /etc/grub.d/06_nostick_first; fi
         echo "Your main boot menu has not been changed."
         exit 3
     fi
@@ -2227,8 +2301,14 @@ do_menu() {
         DEF=$(sed -n 's/^default=//p' "$CONF" | head -1 | tr -cd 'A-Za-z0-9._:-')
         TMO=$(sed -n 's/^timeout=//p' "$CONF" | head -1 | tr -cd '0-9')
     fi
+    FIRST=yes
+    if [ -f "$CONF" ] && [ "$(sed -n 's/^first=//p' "$CONF" | head -1)" = no ]; then FIRST=no; fi
     # the timer only runs when there is a default to boot; otherwise the menu waits
     if [ -z "$DEF" ] || [ -z "$TMO" ] || [ "$TMO" -le 0 ]; then TMO=-1; fi
+    # Shown first, the menu must never leave the PC waiting for ever at start-up: with no choice made it waits
+    # ten seconds and then carries on to the main boot menu, as the PC always did.
+    if [ "$FIRST" = yes ] && [ "$TMO" = -1 ]; then TMO=10; DEF=""; fi
+    USUAL=$( (. /etc/os-release 2>/dev/null; echo "$NAME") | tr -cd 'A-Za-z0-9 ._-')
     hid() { [ -f "$CONF" ] && grep -qxF "hide=$1" "$CONF"; }
     # every line of the menu as  ID|KIND|WHERE : the library's entries, the user's own actions, then the built-in ones
     LIST=$(mktemp)
@@ -2289,6 +2369,16 @@ do_menu() {
             echo 'fi'
             echo
         fi
+        if [ "$FIRST" = yes ]; then
+            echo "menuentry \"${USUAL:-This PC} and the main boot menu\" --id \"main-menu\" {"
+            echo '    set nostick_back=1'
+            echo '    export nostick_back'
+            echo '    terminal_output console'
+            echo '    unset theme'
+            echo '    configfile $prefix/grub.cfg'
+            echo '}'
+            echo
+        fi
         while IFS='|' read -r id kind where; do
             T=""
             [ -f "$CONF" ] && T=$(awk -v k="title=$id|" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }' "$CONF" | tr -d '"\\$`')
@@ -2307,6 +2397,9 @@ do_menu() {
             echo
         done < "$SORTED"
         echo 'menuentry "<- Back to main menu" {'
+        echo '    set nostick_back=1'
+        echo '    export nostick_back'
+        echo '    terminal_output console'
         echo '    unset theme'
         echo '    configfile $prefix/grub.cfg'
         echo '}'
@@ -2323,6 +2416,39 @@ do_menu() {
     N=$(grep -c '^menuentry' "$OUT")
     echo "No-Stick menu written: $((N - 1)) line$( [ "$N" -eq 2 ] || echo s )."
     ensure_main_entry
+    # "Show No-Stick menu first": a few lines near the top of the main menu file that open No-Stick's menu as soon
+    # as the file is read. Nothing else in the main menu is changed (its default and timeout stay as they were),
+    # and "Back to main menu" or Esc shows it. Taken out again when the box is unticked.
+    FIRSTF=/etc/grub.d/06_nostick_first
+    if [ "$FIRST" = yes ] && [ -e /etc/grub.d/40_nostick ]; then
+        BM=$(findmnt -no TARGET -T /boot/no-stick)
+        BU=$(findmnt -no UUID -T /boot/no-stick)
+        CP=/boot/no-stick/grub.cfg
+        if [ "$BM" != "/" ]; then CP="${CP#"$BM"}"; fi
+        NEWF=$(mktemp)
+        cat > "$NEWF" << NSFIRST
+#!/bin/sh
+exec tail -n +3 "\$0"
+# No-Stick first: open No-Stick's menu (no-stick/grub.cfg) before this one is shown.
+if [ -z "\${nostick_back}" ]; then
+    set nostick_root_was="\$root"
+    if search --no-floppy --fs-uuid --set=root $BU; then
+        configfile $CP
+    fi
+    set root="\$nostick_root_was"
+fi
+NSFIRST
+        if ! cmp -s "$NEWF" "$FIRSTF"; then
+            install -m 755 -o root -g root "$NEWF" "$FIRSTF"
+            if regen_main_menu want; then echo "This PC now opens No-Stick's menu first."
+            else rm -f "$FIRSTF"; echo "No-Stick's menu could not be put first, so the main boot menu is as it was."; fi
+        fi
+        rm -f "$NEWF"
+    elif [ -e "$FIRSTF" ]; then
+        mv -f "$FIRSTF" /boot/no-stick/06_nostick_first.removed
+        if regen_main_menu want; then rm -f /boot/no-stick/06_nostick_first.removed; echo "This PC now opens its usual boot menu first."
+        else mv -f /boot/no-stick/06_nostick_first.removed "$FIRSTF"; echo "The main boot menu is as it was."; fi
+    fi
     if [ -r /boot/grub/grub.cfg ]; then
         grep -E "^(menuentry|submenu) " /boot/grub/grub.cfg | sed -E "s/^(menuentry|submenu) ['\"]([^'\"]*)['\"].*/\2/" > "$DIR/.main-menu" 2>/dev/null || true
         chown "$(stat -c %U "$DIR")": "$DIR/.main-menu" 2>/dev/null || true
