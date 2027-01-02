@@ -765,10 +765,25 @@ function ns_desktop_move(m, d)
     for _, x in ipairs(NS_MENU) do if not x.fixed then ids[#ids + 1] = x.id; if x.id == m.id then p = #ids end end end
     local q = p and (p + d)
     if not q or q < 1 or q > #ids then return end
+    local other = ids[q]
     ids[p], ids[q] = ids[q], ids[p]
     local l = {}
     for _, i in ipairs(ids) do l[#l + 1] = "order=" .. i end
     ns_conf_set("order=", l)
+    -- On screen only the two lines change places: redrawing the whole tab for that took a couple of seconds a click.
+    local a, b
+    for i, x in ipairs(NS_MENU) do if x.id == m.id then a = i elseif x.id == other then b = i end end
+    if NS_TAB == 2 and ns_menu_row and a and b and NS_MENU[a].level == NS_MENU[b].level then
+        NS_MENU[a], NS_MENU[b] = NS_MENU[b], NS_MENU[a]
+        NS_MSEL = b; NS_MSELID = m.id
+        ns_menu_row(a); ns_menu_row(b)
+        ns_menu_buttons()
+        Vml("Shell", "touch '" .. NS_DIR .. "/.menu-changed'")
+        NS_DIRTY = true
+        Vml("SetProperty", "MInstallEdge", "BorderBrush", "#F59E0B")
+        Vml("SetProperty", "LInstallEdge", "BorderBrush", "#F59E0B")
+        return
+    end
     ns_menu_changed()
 end
 
@@ -1264,6 +1279,12 @@ do
         local sel = (NS_MSEL == i)
         Vml("SetProperty", "mrow" .. i, "Background", sel and "#F5A623" or "#0D1320")
         Vml("SetProperty", "mtx" .. i, "Foreground", sel and "#0D1320" or (m.hidden and "#5F7084" or ((m.flags:find("submenu") or m.id == "") and "#9FB0C3" or "#C8D3DF")))
+    end
+    function ns_menu_row(i)            -- one row again, words and all (after two lines change places)
+        local m = NS_MENU[i]; if not m then return end
+        Vml("SetProperty", "mtx" .. i, "Text", m.title .. (m.hidden and "      (hidden)" or "") .. (m.isdefault and "      (starts by default)" or ""))
+        Vml("SetProperty", "mrow" .. i, "Margin", (m.level > 0) and "100,2,60,2" or "60,2,60,2")
+        ns_menu_paint(i)
     end
     function ns_menu_buttons()         -- what the editor's buttons can do for the selected line
         local m = NS_MSEL and NS_MENU[NS_MSEL]
