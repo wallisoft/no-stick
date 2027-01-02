@@ -23,6 +23,7 @@ HELP = [('linux', 'Getting started on Linux', 'Install No-Stick on Ubuntu, Mint 
         ('no-stick-os', 'The No-Stick OS', 'A small Debian-based live CD with no desktop: fix the boot menu, or open a shell and run system tools.'),
         ('boot-menu', 'The boot menu', 'What No-Stick puts in your boot menu on Linux and Windows, and how to reorder, rename, hide and repair it.'),
         ('secure-boot', 'Secure Boot and No-Stick', 'Why No-Stick needs Secure Boot off on a Windows PC, what that costs, and where the setting is on Dell, HP, Lenovo, ASUS, Acer, MSI and others.'),
+        ('in-a-window', 'A system in a window', 'Open any Linux system in your library in a window on your desktop, or restart into it: the same disk file either way. Windows 11 can be installed and run in a window too.'),
         ('performance', 'How fast is a system in a file?', 'A system started from a disk file runs on real hardware, very similar to a full install. What is the same, what is a little slower, and the measurements.'),
         ('api', 'The API: starting systems from a script', 'Drive No-Stick from a script or an AI assistant: list what a PC can start, send it into a system once, and bring it home.'),
         ('undo', 'Removing No-Stick and getting back', 'How to remove No-Stick from Linux or Windows and get back to starting your usual system.'),
