@@ -6,6 +6,7 @@ V=$(sed -n 's/^Version=//p' no-stick.vml | head -1)
 S=$(mktemp -d); mkdir -p "$S/no-stick/recipes" dist
 cp no-stick.vml download.vml settings.vml no-stick.png LICENSE "$S/no-stick/"
 cp recipes/*.recipe recipes/README.md "$S/no-stick/recipes/"
+mkdir -p "$S/no-stick/theme" && cp windows/grub/theme/* "$S/no-stick/theme/"     # the boot menu's look
 echo "$V" > "$S/no-stick/VERSION"
 tar czf dist/no-stick.tar.gz -C "$S" no-stick
 cp install.sh dist/install.sh

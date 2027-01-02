@@ -579,6 +579,12 @@ if [ -n "$p" ]; then cd /proc/$PPID/cwd 2>/dev/null && cd "$(dirname "$p")" 2>/d
 else dirname "$(readlink -f /proc/$PPID/exe)"; fi]])
 -- recipe folders, in the order they are tried: your own first, then the ones that came with No-Stick
 NS_RECIPES = NS_DIR .. "/recipes:" .. NS_APPDIR .. "/recipes"
+-- the boot menu's look (the same theme as the Windows and No-Stick OS menus): kept beside the library, where the
+-- Install step picks it up
+do
+    Vml("Shell", "for t in '" .. NS_APPDIR .. "/theme' '" .. NS_APPDIR .. "/windows/grub/theme'; do " ..
+        "if [ -s \"$t/theme.txt\" ]; then mkdir -p '" .. NS_DIR .. "/theme' && cp -u \"$t\"/* '" .. NS_DIR .. "/theme/' 2>/dev/null; break; fi; done")
+end
 
 -- boot-menu settings: which entry is the default, and the auto-boot timer (0 = wait for a choice)
 NS_DEFAULT = run("sed -n 's/^default=//p' '" .. NS_DIR .. "/menu.conf' 2>/dev/null | head -1")
@@ -2205,6 +2211,17 @@ do_menu() {
     OUT=/boot/no-stick/grub.cfg
     CONF="$DIR/menu.conf"
     mkdir -p /boot/no-stick
+    # the No-Stick look: the theme kept beside the library is copied next to the menu (only what a theme is made of)
+    THEME=""
+    if [ -s "$DIR/theme/theme.txt" ]; then
+        mkdir -p /boot/no-stick/theme
+        for f in "$DIR"/theme/*.txt "$DIR"/theme/*.png "$DIR"/theme/*.pf2; do
+            [ -f "$f" ] && [ ! -L "$f" ] && install -m 644 -o root -g root "$f" /boot/no-stick/theme/
+        done
+        THEME=/boot/no-stick/theme
+        BMT=$(findmnt -no TARGET -T /boot/no-stick)
+        if [ "$BMT" != "/" ]; then THEME="${THEME#"$BMT"}"; fi
+    fi
     DEF=""; TMO=""
     if [ -f "$CONF" ]; then
         DEF=$(sed -n 's/^default=//p' "$CONF" | head -1 | tr -cd 'A-Za-z0-9._:-')
@@ -2251,6 +2268,27 @@ do_menu() {
         echo '    save_env nostick_once'
         echo 'fi'
         echo
+        if [ -n "$THEME" ]; then
+            # $root is the boot partition here (the No-Stick entry in the main menu sets it before opening this file).
+            # If any step fails the menu simply stays in the main menu's plain look.
+            echo '# the No-Stick look'
+            echo 'if [ "$grub_platform" = efi ]; then insmod efi_gop; insmod efi_uga; else insmod vbe; fi'
+            echo 'insmod gfxterm'
+            echo 'insmod gfxmenu'
+            echo 'insmod png'
+            echo "if loadfont (\$root)$THEME/sans_24.pf2; then"
+            echo "    loadfont (\$root)$THEME/sans_16.pf2"
+            echo "    loadfont (\$root)$THEME/mono_16.pf2"
+            echo "    loadfont (\$root)$THEME/bold_44.pf2"
+            echo '    set gfxmode=auto'
+            echo '    set gfxterm_font="DejaVu Sans Mono Regular 16"'
+            echo '    if terminal_output gfxterm; then'
+            echo "        set theme=(\$root)$THEME/theme.txt"
+            echo '        export theme'
+            echo '    fi'
+            echo 'fi'
+            echo
+        fi
         while IFS='|' read -r id kind where; do
             T=""
             [ -f "$CONF" ] && T=$(awk -v k="title=$id|" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }' "$CONF" | tr -d '"\\$`')
@@ -2269,6 +2307,7 @@ do_menu() {
             echo
         done < "$SORTED"
         echo 'menuentry "<- Back to main menu" {'
+        echo '    unset theme'
         echo '    configfile $prefix/grub.cfg'
         echo '}'
     } > "$OUT.new"
