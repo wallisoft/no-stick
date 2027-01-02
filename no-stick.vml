@@ -1156,6 +1156,7 @@ do
     end
     if #names > 0 then
         NS_FWCOUNT = #names
+        NS_MAINROWS = names
         text("mfwl", "menuRows", heading, 11, "#5F7084", "Bold", "60,4,10,4")
         for i, nm in ipairs(names) do            -- what is there today: shown, not editable
             Vml("CreateControl", "Border", "mfw" .. i, "menuRows")
@@ -1163,26 +1164,17 @@ do
             Vml("SetProperty", "mfw" .. i, "Padding", "12,6,12,6")
             Vml("SetProperty", "mfw" .. i, "Background", "#141C2B")
             Vml("SetProperty", "mfw" .. i, "Height", "34")
-            -- Windows Boot Manager can be put on No-Stick's menu from here: click steps it on -> default -> off,
-            -- the same entry the Windows partition's marker makes (so the two always agree)
-            local wbm = (not NS_OS) and nm:lower():find("windows boot manager", 1, true) ~= nil
-            local note = ""
-            if wbm then
-                local on = run("test -f '" .. NS_DIR .. "/systems/windows.grub' && echo yes") == "yes"
-                local def = on and NS_DEFAULT == "sys-windows"
-                note = def and "      No-Stick's default  (click to take it off No-Stick's menu)"
-                    or (on and "      on No-Stick's menu  (click to make it the default)" or "      click to add it to No-Stick's menu")
-                Vml("SetProperty", "mfw" .. i, "BorderThickness", "2")
-                Vml("SetProperty", "mfw" .. i, "BorderBrush", def and "#16A34A" or "#F59E0B")
-                if on and not def then Vml("SetProperty", "mfw" .. i, "Background", "#3B2A0A") end
-                if def then Vml("SetProperty", "mfw" .. i, "Background", "#0F3320") end
-                Vml("SetProperty", "mfw" .. i, "OnPointerPressed", "MainWbmClick")
+            text("mfwt" .. i, "mfw" .. i, i .. "    " .. nm .. ((not NS_OS and nm == "No-Stick") and "      (opens the menu below)" or ""), 15, (not NS_OS and nm == "No-Stick") and "#FFFFFF" or "#9FB0C3", nil, nil)
+            if not NS_OS and nm ~= "No-Stick" then      -- any line of this PC's menu can be put on No-Stick's menu: click it
+                Vml("SetProperty", "mfw" .. i, "OnPointerPressed", "MainRowClick")
+                Vml("SetProperty", "mfwt" .. i, "OnPointerPressed", "MainRowClick")
             end
-            text("mfwt" .. i, "mfw" .. i, i .. "    " .. nm .. ((not NS_OS and nm == "No-Stick") and "      (opens the menu below)" or note), 15, (not NS_OS and nm == "No-Stick") and "#FFFFFF" or "#9FB0C3", nil, nil)
-            if wbm then Vml("SetProperty", "mfwt" .. i, "OnPointerPressed", "MainWbmClick") end
         end
     end
     local hookedNow = NS_OS or run("test -e /etc/grub.d/40_nostick && echo yes") == "yes"
+    if not NS_OS and NS_FWCOUNT and NS_FWCOUNT > 0 then
+        text("mfwhint", "menuRows", "Click a line to add it to No-Stick's menu.", 12, "#5F7084", nil, "60,4,10,0")
+    end
     text("mstatel", "menuRows", "NO-STICK'S MENU", 11, "#5F7084", "Bold", "60,14,10,2")
     text("mstate", "menuRows", hookedNow and (NS_OS and "No-Stick's menu:" or "No-Stick's menu, behind the \"No-Stick\" entry in your main boot menu:")
         or "No-Stick's menu (not in your boot menu yet: press Install boot menu):", 13, "#9FB0C3", nil, "60,0,10,10")
@@ -1344,40 +1336,40 @@ Vml("SetProperty", "btnRepair", "IsEnabled", (isVhd or isIso) and "true" or "fal
 if item then Vml("SetStatusText", item.kind .. ":  " .. item.file) end
 LUA
 
-@Script MainWbmClick
+@Script MainRowClick
 Interpreter=lua
 <<LUA
--- Boot menu tab, the "Windows Boot Manager" line of this PC's own menu: on No-Stick's menu -> its default -> off.
--- Staged like every menu change (Install boot menu makes it so).
+-- Boot menu tab: a line of this PC's own boot menu was clicked. Offer to put it on No-Stick's menu. The same line
+-- can be added more than once. Staged like every menu change (Install boot menu makes it so); taken off again
+-- from No-Stick's menu below, like any other line.
 local function run(cmd) return (Vml("Shell", cmd):gsub("%s+$", "")) end
-local side = NS_DIR .. "/systems/windows.grub"
-local id = "sys-windows"
-if run("test -f '" .. side .. "' && echo yes") ~= "yes" then
-    if run("test -f '" .. side .. ".off' && echo yes") == "yes" then
-        run("mv -f '" .. side .. ".off' '" .. side .. "'")
-    else
-        local esp = run("findmnt -no UUID /boot/efi 2>/dev/null")
-        if esp == "" then esp = run("lsblk -nro UUID,PARTTYPE 2>/dev/null | awk '$2==\"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\"{print $1; exit}'") end
-        if esp == "" then
-            return Vml("InfoDialog", "This PC's boot partition was not found, so Windows Boot Manager cannot be added from here.", "Windows Boot Manager")
-        end
-        if Vml("ConfirmDialog", "Add Windows to the No-Stick menu?\n\nIt is started through its own boot manager, exactly as this PC's firmware starts it. Nothing on the Windows drive is touched.", "Windows Boot Manager") ~= "true" then return end
-        run("mkdir -p '" .. NS_DIR .. "/systems' && cat > '" .. side .. "' << 'NSENTRY'\n" ..
-            "menuentry \"Windows\" --id \"" .. id .. "\" {\n    insmod part_gpt\n    insmod part_msdos\n    insmod fat\n    insmod chain\n" ..
-            "    search --no-floppy --fs-uuid --set=root " .. esp .. "\n    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\nNSENTRY")
-    end
-    Vml("SetStatusText", "Windows added to No-Stick's menu.  Press Install boot menu to make it so.")
-elseif NS_DEFAULT ~= id then
-    ns_default_set(id)
-    Vml("SetStatusText", "Windows starts by default from No-Stick's menu.  Press Install boot menu to make it so.")
+local n = tonumber((Vml("GetSetting", "event_control") or ""):match("(%d+)$"))
+local nm = n and NS_MAINROWS and NS_MAINROWS[n]
+if not nm or nm == "No-Stick" then return end
+if nm:find('["\\$`]') then return Vml("InfoDialog", "That line's name has characters No-Stick cannot pass on safely, so it cannot be added.", "Add to No-Stick's menu") end
+if Vml("ConfirmDialog", "Add \"" .. nm .. "\" to No-Stick's menu?\n\nIt will start exactly as it does from this PC's own boot menu.", "Add to No-Stick's menu") ~= "true" then return end
+local sys = NS_DIR .. "/systems"
+run("mkdir -p '" .. sys .. "'")
+local function has(f) return run("test -e '" .. sys .. "/" .. f .. "' -o -e '" .. sys .. "/" .. f .. ".off' && echo yes") == "yes" end
+local wbm = nm:lower():find("windows boot manager", 1, true) ~= nil
+local esp = wbm and run("findmnt -no UUID /boot/efi 2>/dev/null") or ""
+if wbm and esp ~= "" and not has("windows.grub") then
+    -- Windows the first time: started straight from the boot partition, as the firmware does it
+    run("cat > '" .. sys .. "/windows.grub' << 'NSENTRY'\n" ..
+        "menuentry \"Windows\" --id \"sys-windows\" {\n    insmod part_gpt\n    insmod part_msdos\n    insmod fat\n    insmod chain\n" ..
+        "    search --no-floppy --fs-uuid --set=root " .. esp .. "\n    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\nNSENTRY")
 else
-    ns_default_drop()
-    run("mv -f '" .. side .. "' '" .. side .. ".off'")
-    Vml("SetStatusText", "Windows taken off No-Stick's menu.  Press Install boot menu to make it so.")
+    -- anything else: No-Stick's line hands the choice to the main menu, which starts that line at once
+    local k = 1
+    while has("main-" .. k .. ".grub") do k = k + 1 end
+    run("cat > '" .. sys .. "/main-" .. k .. ".grub' << 'NSENTRY'\n" ..
+        "menuentry \"" .. nm .. "\" --id \"sys-main-" .. k .. "\" {\n" ..
+        "    set nostick_back=1\n    export nostick_back\n    set nostick_pick=\"" .. nm .. "\"\n    export nostick_pick\n" ..
+        "    terminal_output console\n    unset theme\n    configfile $prefix/grub.cfg\n}\nNSENTRY")
 end
-NS_PARTS_STALE = true
 ns_marks_all()
 ns_menu_changed()
+Vml("SetStatusText", "Added \"" .. nm .. "\" to No-Stick's menu.  Press Install boot menu to make it so.")
 LUA
 
 @Script FirstClick
@@ -2488,11 +2480,14 @@ do_menu() {
     N=$(grep -c '^menuentry' "$OUT")
     echo "No-Stick menu written: $((N - 1)) line$( [ "$N" -eq 2 ] || echo s )."
     ensure_main_entry
-    # "Show No-Stick menu first": a few lines near the top of the main menu file that open No-Stick's menu as soon
-    # as the file is read. Nothing else in the main menu is changed (its default and timeout stay as they were),
-    # and "Back to main menu" or Esc shows it. Taken out again when the box is unticked.
+    # A few lines near the top of the main menu file (after its own set-up). Nothing else in the main menu is
+    # changed: its entries, default and timeout stay as they were.
+    #  - a line of the main menu chosen from No-Stick's menu is started at once (one second, because some
+    #    distros turn a zero wait back into a long one);
+    #  - "Show No-Stick menu first": No-Stick's menu is opened as soon as the file is read. "Back to main menu"
+    #    or Esc shows the main one.
     FIRSTF=/etc/grub.d/06_nostick_first
-    if [ "$FIRST" = yes ] && grep -qs 'no-stick/grub.cfg' /boot/grub/grub.cfg; then     # (the entry may predate this app)
+    if grep -qs 'no-stick/grub.cfg' /boot/grub/grub.cfg; then     # (the No-Stick entry may predate this app)
         BM=$(findmnt -no TARGET -T /boot/no-stick)
         BU=$(findmnt -no UUID -T /boot/no-stick)
         CP=/boot/no-stick/grub.cfg
@@ -2501,7 +2496,14 @@ do_menu() {
         cat > "$NEWF" << NSFIRST
 #!/bin/sh
 exec tail -n +3 "\$0"
-# No-Stick first: open No-Stick's menu (no-stick/grub.cfg) before this one is shown.
+# No-Stick: see no-stick/grub.cfg. Written by the No-Stick app; untick "Show No-Stick menu first" there to change it.
+if [ -n "\${nostick_pick}" ]; then
+    set default="\${nostick_pick}"
+    set timeout=1
+    set nostick_pick=
+fi
+NSFIRST
+        if [ "$FIRST" = yes ]; then cat >> "$NEWF" << NSFIRST
 if [ -z "\${nostick_back}" ]; then
     set nostick_root_was="\$root"
     if search --no-floppy --fs-uuid --set=root $BU; then
@@ -2510,16 +2512,18 @@ if [ -z "\${nostick_back}" ]; then
     set root="\$nostick_root_was"
 fi
 NSFIRST
+        fi
         if ! cmp -s "$NEWF" "$FIRSTF"; then
+            [ -e "$FIRSTF" ] && cp -p "$FIRSTF" /boot/no-stick/06_nostick_first.previous
             install -m 755 -o root -g root "$NEWF" "$FIRSTF"
-            if regen_main_menu want; then echo "This PC now opens No-Stick's menu first."
-            else rm -f "$FIRSTF"; echo "No-Stick's menu could not be put first, so the main boot menu is as it was."; fi
+            if regen_main_menu want; then
+                if [ "$FIRST" = yes ]; then echo "This PC opens No-Stick's menu first."; else echo "This PC opens its usual boot menu first."; fi
+            else
+                if [ -e /boot/no-stick/06_nostick_first.previous ]; then mv -f /boot/no-stick/06_nostick_first.previous "$FIRSTF"; else rm -f "$FIRSTF"; fi
+                echo "The main boot menu is as it was."
+            fi
         fi
         rm -f "$NEWF"
-    elif [ -e "$FIRSTF" ]; then
-        mv -f "$FIRSTF" /boot/no-stick/06_nostick_first.removed
-        if regen_main_menu want; then rm -f /boot/no-stick/06_nostick_first.removed; echo "This PC now opens its usual boot menu first."
-        else mv -f /boot/no-stick/06_nostick_first.removed "$FIRSTF"; echo "The main boot menu is as it was."; fi
     fi
     if [ -r /boot/grub/grub.cfg ]; then
         grep -E "^(menuentry|submenu) " /boot/grub/grub.cfg | sed -E "s/^(menuentry|submenu) ['\"]([^'\"]*)['\"].*/\2/" > "$DIR/.main-menu" 2>/dev/null || true
