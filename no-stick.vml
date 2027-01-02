@@ -701,6 +701,23 @@ function ns_conf_set(prefix, lines, exact)
     for _, l in ipairs(out) do f:write(l, "\n") end
     f:close()
 end
+-- One default at a time, and the one before it is remembered: taking the default away hands it back to the
+-- previous one (if that is still on the menu), instead of leaving the menu with none.
+function ns_on_menu(id)
+    for _, it in ipairs(LIBRARY or {}) do if it.id == id and it.inmenu then return true end end
+    local f = tostring(id):match("^sys%-(.+)$")
+    return f ~= nil and Vml("Shell", "test -f '" .. NS_DIR .. "/systems/" .. f .. ".grub' && echo yes"):match("yes") ~= nil
+end
+function ns_default_set(id)
+    if (NS_DEFAULT or "") ~= "" and NS_DEFAULT ~= id then NS_PREVDEF = NS_DEFAULT end
+    NS_DEFAULT = id; ns_save_conf()
+end
+function ns_default_drop()
+    local prev, was = NS_PREVDEF, NS_DEFAULT
+    NS_PREVDEF = nil
+    NS_DEFAULT = (prev and prev ~= was and ns_on_menu(prev)) and prev or ""
+    ns_save_conf()
+end
 function ns_save_conf()
     ns_conf_set("default=", {})
     ns_conf_set("timeout=", {"default=" .. (NS_DEFAULT or ""), "timeout=" .. (NS_TIMEOUT or 0)})
@@ -1950,9 +1967,9 @@ local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item or item.kind == "BAK" then return end
 local was = NS_DEFAULT
 if item.inmenu and NS_DEFAULT ~= item.id then
-    NS_DEFAULT = item.id; ns_save_conf()                 -- on the menu -> the default
+    ns_default_set(item.id)                              -- on the menu -> the default
 elseif item.inmenu then
-    NS_DEFAULT = ""; ns_save_conf()                      -- the default -> off the menu
+    ns_default_drop()                                    -- the default -> off the menu (the one before takes over)
     if item.pending then NS_PENDING[item.id] = nil; ns_pending_save(); item.pending = nil
     else Vml("Shell", "mv -f '" .. item.side .. "' '" .. item.side .. ".off'") end
     item.inmenu = false
@@ -2013,8 +2030,7 @@ end
 -- the "Boot this by default" tick: the highlighted entry in the No-Stick menu, and the one the timer boots
 local item = LIBRARY and LIBRARY[(NS_SEL or -1) + 1]
 if not item or not item.inmenu then return Vml("RunScript", "Selected") end
-if item.id == NS_DEFAULT then NS_DEFAULT = "" else NS_DEFAULT = item.id end
-ns_save_conf()
+if item.id == NS_DEFAULT then ns_default_drop() else ns_default_set(item.id) end
 ns_marks_all()
 ns_menu_changed()
 Vml("SetStatusText", "Changed.  Press Install boot menu to make it so.")
@@ -2765,9 +2781,9 @@ if not NS_OS then
                 "menuentry \"" .. pt.title:gsub('"', "") .. "\" --id \"" .. id .. "\" {\n" .. pt.entry .. "}\nNSENTRY")
         end
     elseif NS_DEFAULT ~= id then
-        NS_DEFAULT = id; ns_save_conf()
+        ns_default_set(id)
     else
-        NS_DEFAULT = ""; ns_save_conf()
+        ns_default_drop()
         Vml("Shell", "mv -f '" .. side .. "' '" .. side .. ".off'")
     end
     ns_marks_all()
@@ -3044,8 +3060,7 @@ local m = NS_MSEL and NS_MENU and NS_MENU[NS_MSEL]
 if not m or m.fixed then return end
 if m.hidden then return Vml("InfoDialog", "A hidden line can't start by default. Show it first.", "Start by default") end
 if not NS_OS then
-    NS_DEFAULT = m.isdefault and "" or m.id
-    ns_save_conf()
+    if m.isdefault then ns_default_drop() else ns_default_set(m.id) end
     ns_marks_all()
     return ns_menu_changed()
 end
